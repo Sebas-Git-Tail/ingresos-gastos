@@ -103,8 +103,8 @@ fun formatearNumero(c: Long): String {
     return (if (c < 0) "-" else "") + e + "," + d
 }
 
-private val SOLO_MILES = Regex("""^\d{1,3}(\.\d{3})+$""")
-private val DIGITOS = Regex("""^\d*$""")
+private val SOLO_MILES = Regex("""^[0-9]{1,3}(\.[0-9]{3})+$""")
+private val DIGITOS = Regex("""^[0-9]*$""")
 
 /**
  * "1234" · "1.234" · "1.234,56" · "1234,5" · "$ 1.234,56" · "1234.56" -> centavos; null si no se entiende.
@@ -157,10 +157,10 @@ fun nombreMesCorto(mes: Int): String = nombreMes(mes).take(3)
 private fun fechaValida(a: Int, m: Int, d: Int): LocalDate? =
     try { LocalDate.of(a, m, d) } catch (_: DateTimeException) { null }
 
-private val FECHA_BARRA = Regex("""^(\d{1,2})/(\d{1,2})/(\d{1,4})$""")
-private val FECHA_ISO = Regex("""^(\d{1,4})-(\d{2})-(\d{2})$""")
-private val FECHA_GUION = Regex("""^(\d{1,2})-(\d{1,2})-(\d{1,4})$""")
-private val FECHA_CORTA = Regex("""^(\d{1,2})/(\d{1,2})/(\d{2})$""")
+private val FECHA_BARRA = Regex("""^([0-9]{1,2})/([0-9]{1,2})/([0-9]{1,4})$""")
+private val FECHA_ISO = Regex("""^([0-9]{1,4})-([0-9]{2})-([0-9]{2})$""")
+private val FECHA_GUION = Regex("""^([0-9]{1,2})-([0-9]{1,2})-([0-9]{1,4})$""")
+private val FECHA_CORTA = Regex("""^([0-9]{1,2})/([0-9]{1,2})/([0-9]{2})$""")
 
 /**
  * dd/MM/yyyy · d/M/yyyy · yyyy-MM-dd · dd-MM-yyyy · d-M-yyyy · dd/MM/yy · d/M/yy (en ese orden, como la PC).

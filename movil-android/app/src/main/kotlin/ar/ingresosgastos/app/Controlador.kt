@@ -793,7 +793,7 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
     fun nombreExportacion(): String {
         var n = "movimientos"
         when (vista) {
-            0 -> n += "-%d-%02d".format(periodo.year, periodo.monthValue)
+            0 -> n += "-%d-%02d".format(java.util.Locale.ROOT, periodo.year, periodo.monthValue)
             1 -> n += "-${periodo.year}"
             3 -> n += "-$desdeIso-al-$hastaIso"
         }

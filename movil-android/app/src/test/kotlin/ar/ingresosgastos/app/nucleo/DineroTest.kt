@@ -87,6 +87,8 @@ class DineroTest {
         assertEquals(listOf("#vacaciones", "#2026"), etiquetasDe("Pasajes #vacaciones #2026 #Vacaciones"))
         assertEquals(listOf("#auto-nuevo", "#año"), etiquetasDe("#auto-nuevo y #año, sin#esto"))
         assertTrue(etiquetasDe("sin etiquetas # sola").isEmpty())
+        // Espacio duro y salto de línea también separan (como PCRE2 con propiedades Unicode); los dígitos de otros alfabetos son letras de la etiqueta
+        assertEquals(listOf("#uno", "#dos_tres", "#ñandú", "#٣٤"), etiquetasDe("a\u00A0#uno\n#dos_tres x #ñandú #٣٤"))   // igual que la PC en C++
     }
 
     @Test fun filtrosDeMonto() {

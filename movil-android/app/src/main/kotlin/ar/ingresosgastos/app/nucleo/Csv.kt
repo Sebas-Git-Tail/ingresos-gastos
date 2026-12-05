@@ -70,7 +70,7 @@ private fun esReporteExpenless(primeraLinea: String): Boolean {
         t.contains("transaction description")
 }
 
-private val NUMERO_C = Regex("""^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$""")
+private val NUMERO_C = Regex("""^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$""")
 
 /** QLocale::c().toDouble */
 private fun numeroC(texto: String): Double? = if (NUMERO_C.matches(texto)) texto.toDoubleOrNull() else null

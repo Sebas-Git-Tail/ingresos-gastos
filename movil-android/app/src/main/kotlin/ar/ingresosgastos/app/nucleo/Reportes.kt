@@ -71,7 +71,9 @@ fun textoBusqueda(m: Movimiento): String = normalizar(listOf(
 // ====================================================================== etiquetas
 
 // # seguido de letras, números, _ o - («#vacaciones», «#auto-nuevo», «#2026»)
-private val ETIQUETA = Regex("""(?U)(?:^|\s)#([\w\-]+)""")
+// Como QRegularExpression con UseUnicodePropertiesOption (PCRE2 UCP): \s = \p{Z} o \h/\v; \w = letras, números, Mn y Pc.
+// Escrito con clases explícitas porque el motor de Android (ICU) no acepta (?U) y el de la JVM sin (?U) es solo ASCII.
+private val ETIQUETA = Regex("""(?:^|[\p{Z}\t\n\u000B\f\r\u0085])#([\p{L}\p{N}\p{Mn}\p{Pc}\-]+)""")
 
 /** Las #etiquetas de la descripción, sin repetir (sin importar mayúsculas), como se escribieron. */
 fun etiquetasDe(descripcion: String): List<String> {

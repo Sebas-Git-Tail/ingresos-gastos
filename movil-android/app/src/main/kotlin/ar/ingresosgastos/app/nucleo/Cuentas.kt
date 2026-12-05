@@ -1169,7 +1169,7 @@ class Cuentas(val ruta: String, abrirBd: (String) -> Bd) : BaseSinc {
             }
             hecha = true
         }
-        val patron = Regex("""^cuentas-\d{4}-\d{2}-\d{2}\.db$""")
+        val patron = Regex("""^cuentas-[0-9]{4}-[0-9]{2}-[0-9]{2}\.db$""")
         val copias = (dir.list() ?: emptyArray()).filter { patron.matches(it) && File(dir, it).isFile }.sorted().toMutableList()
         var borradas = 0
         while (copias.size > maxOf(1, cuantas)) if (File(dir, copias.removeAt(0)).delete()) borradas++
