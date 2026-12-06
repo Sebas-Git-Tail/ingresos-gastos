@@ -3,6 +3,17 @@
 Lo que cambió en cada versión (la PC y el celular). La app lo muestra la primera vez que se abre una versión
 nueva y siempre desde «Novedades» en el menú. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 2.9.0 (05/12/2026)
+- Celular: la app es nueva por dentro. Se ve y se usa igual, con tus mismos movimientos, cuentas,
+  presupuestos y gráficos, y sigue sincronizando con la PC como siempre: se actualiza encima sin perder nada.
+- Celular: el teclado anda como en cualquier app: se abre al primer toque, no se come letras y la pantalla se
+  acomoda sola para que se vea lo que escribís.
+- Celular: la app ocupa muchísimo menos: el instalador baja de unos 67 MB a 4 MB.
+- Solo cambia el celular: la PC sigue igual (se pueden actualizar por separado).
+- [Sebastián] movil-android/: Kotlin + Compose, sin Qt. Núcleo y sincronización v2 en Kotlin (comun-android),
+  misma base files/cuentas.db y mismo paquete y firma. La PC sigue en C++. publicar.sh compila el celular con
+  movil-android/compilar-apk.sh (Gradle).
+
 ## 2.8.0 (26/11/2026)
 - Transferencias entre cuentas: si tenés más de una cuenta (efectivo, banco, Mercado Pago…), con «Transferencia»
   (en el celular, «Transferir») pasás plata de una a otra. No cuenta como ingreso ni como gasto: solo cambia lo que
