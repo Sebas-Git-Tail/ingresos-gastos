@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compilar
         run: |
-          cmake -S . -B build -G Ninja -DIG_MOVIL=ON
+          cmake -S . -B build -G Ninja
           cmake --build build
       - name: Pruebas
         run: QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure

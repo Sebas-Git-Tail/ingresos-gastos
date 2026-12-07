@@ -29,14 +29,13 @@ build() {
     cmake -S "$startdir/.." -B "$srcdir/build" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
-        -DIG_MOVIL=OFF \
         -DBUILD_TESTING=OFF
     cmake --build "$srcdir/build"
 }
 
 check() {
     # Las pruebas necesitan otra compilación (BUILD_TESTING=ON); se saltean con: makepkg -si --nocheck
-    cmake -S "$startdir/.." -B "$srcdir/build-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DIG_MOVIL=OFF -DBUILD_TESTING=ON
+    cmake -S "$startdir/.." -B "$srcdir/build-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
     cmake --build "$srcdir/build-tests"
     QT_QPA_PLATFORM=offscreen ctest --test-dir "$srcdir/build-tests" --output-on-failure
 }

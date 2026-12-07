@@ -10,9 +10,8 @@ class QPainter;
 
 /**
  * Dibujo de los gráficos con QPainter, sin depender de cómo se muestran.
- * Lo usan los widgets de la versión de escritorio (escritorio/graficos.h) y los
- * elementos de Qt Quick de la versión para celular (movil/graficosquick.h): así los dos
- * se ven igual y las cuentas de geometría están en un solo lugar.
+ * Lo usan los widgets de la versión de escritorio (escritorio/graficos.h). El celular (Kotlin)
+ * dibuja los suyos en movil-android/.../ui con la misma paleta.
  *
  * Colores: la paleta categórica validada (8 colores, en orden fijo) en su versión clara u oscura.
  * Ingresos = color 0 (azul), gastos = color 1 (naranja). Cada categoría tiene su color guardado.

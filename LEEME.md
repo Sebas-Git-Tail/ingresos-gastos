@@ -1,10 +1,10 @@
-# Ingresos y Gastos — C++ / Qt6 (Linux y Android)
+# Ingresos y Gastos — Linux (C++ / Qt6) y Android (Kotlin)
 
 Ingresos, gastos y saldo de la cuenta en **pesos argentinos**, con categorías editables, gráficos
 e importación/exportación a CSV. Inspirada en ExpenLess! (Android).
 
 - **Linux** (Arch / KDE Plasma): Qt Widgets, pantallas hechas en Qt Designer.
-- **Android**: la misma app con pantallas táctiles (Qt Quick), en C++.
+- **Android**: la misma app con pantallas táctiles, en Kotlin + Compose (`movil-android/`).
 - Las dos **se sincronizan** directo, PC ↔ celular, sin nube ni cuentas.
 
 ## Linux
@@ -26,57 +26,13 @@ Queda en el menú de aplicaciones como **Ingresos y Gastos** (sección Oficina).
 Al abrir la 2.0 por primera vez, la base de la 1.0 se actualiza sola (no se pierde nada).
 
 ## Android
-
-### Qué hace falta (una sola vez)
-1. Java 17 y Qt Creator:
-   ```bash
-   sudo pacman -S jdk17-openjdk qtcreator python-pipx
-   ```
-2. Qt para Android (6.9 o más nuevo), con `aqtinstall` (no pide cuenta). Ver qué versiones hay
-   y elegir la última 6.x:
-   ```bash
-   pipx install aqtinstall
-   aqt list-qt linux android                      # ej.: ... 6.10.0
-   aqt install-qt linux android 6.10.0 android_arm64_v8a --autodesktop -O ~/Qt
-   ```
-   (`--autodesktop` baja también el Qt de escritorio de la misma versión, que hace falta para compilar.)
-   Otra opción es el instalador de qt.io (pide cuenta): marcar *Qt 6.x → Android*.
-3. En Qt Creator: **Editar → Preferencias → Dispositivos → Android**
-   - *JDK*: `/usr/lib/jvm/java-17-openjdk`
-   - *Android SDK*: una carpeta vacía, por ejemplo `~/Android/Sdk`, y tocar **Configurar SDK**:
-     baja solo el SDK, las herramientas y el NDK que corresponden a esa versión de Qt.
-   - En **Kits → Versiones de Qt** agregar `~/Qt/6.10.0/android_arm64_v8a/bin/qmake` si no apareció sola.
-
-### Hacer el APK
-1. Qt Creator → **Abrir proyecto** → el `CMakeLists.txt` de esta carpeta.
-2. Elegir el kit **Android Qt 6.10.0 arm64-v8a**.
-3. En el celular: *Opciones de desarrollador → Depuración USB* y conectarlo por cable.
-4. **Ejecutar** (▶): compila, instala y abre la app en el celular.
-
-El APK queda en la carpeta de compilación (`find <carpeta-de-compilación> -name "*.apk"`); se puede pasar
-al celular y abrirlo para instalar. Para publicarlo o pasarlo a otros conviene firmarlo:
-*Proyectos → Compilar → Build Android APK → Firmar paquete*.
-
-Desde la terminal, sin Qt Creator:
+Desde la 2.9.0 la app del celular es Kotlin + Compose, en `movil-android/` (la de Qt Quick está en
+`~/Repo/Legacy/ingresos-gastos/codigo-movil-qt` del servidor). Necesita Java 17 y el SDK de Android en `~/Android/Sdk`.
 ```bash
-~/Qt/6.10.0/android_arm64_v8a/bin/qt-cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DQT_HOST_PATH=$HOME/Qt/6.10.0/gcc_64 -DANDROID_SDK_ROOT=$HOME/Android/Sdk \
-    -DANDROID_NDK_ROOT=$HOME/Android/Sdk/ndk/<versión>
-cmake --build build-android --target apk
-packaging/firmar-apk.sh build-android   # firma: Android no instala APKs sin firmar
+movil-android/compilar-apk.sh      # pruebas JVM + APK firmado en Salida/
 ```
-Queda `build-android/ingresos-gastos-movil-<versión>.apk`, listo para pasar al celular. La primera vez el
-script crea la clave en `~/.android/ingresos-gastos.keystore` (contraseña en `~/.android/ingresos-gastos.clave`):
+La clave está en `~/.android/ingresos-gastos.keystore` (contraseña en `~/.android/ingresos-gastos.clave`):
 **guardá una copia de los dos archivos**, porque las actualizaciones tienen que firmarse con la misma clave.
-
-### Probar la app del celular en la PC
-No hace falta el celular para ver cómo queda: se compila también para Linux.
-```bash
-sudo pacman -S qt6-declarative               # Qt Quick
-cmake -S . -B build -G Ninja -DIG_MOVIL=ON
-cmake --build build
-./build/movil/ingresos-gastos-movil          # usa una base aparte, no la de la versión de escritorio
-```
 
 ## Sincronizar la PC y el celular
 1. **PC**: ☰ → **Sincronizar con el celular…** → tildar *Permitir que el celular sincronice* → **Mostrar código**.
@@ -187,11 +143,8 @@ muestran las 7 categorías más grandes.
 | `escritorio/dialogosincronizacion.cpp` | Ventana *Sincronizar con el celular* |
 | `escritorio/dialogocuentas.cpp`, `dialogofijos.cpp` | Ventanas *Cuentas* y *Movimientos fijos* |
 | `escritorio/dialogotransferencia.cpp`, `dialogofechas.cpp` | *Transferencia* y elegir fechas (exportar, «Entre fechas…») |
-| `movil/qml/*.qml` | Las pantallas del celular (se pueden editar con el editor visual de Qt Creator) |
-| `movil/controlador.cpp` | Lo que usan las pantallas del celular (en QML se llama `App`) |
-| `movil/graficosquick.cpp` | Los gráficos para Qt Quick (mismo dibujo que en la PC) |
-| `movil/android/res/` | Íconos de la app de Android |
-| `tests/` | 7 suites de pruebas (QtTest); `tst_sinc` prueba la sincronización y `tst_movil` las pantallas del celular |
+| `movil-android/` | La app del celular (Kotlin + Compose): `nucleo/` (base, pesos y sincronización) y `ui/` (pantallas y gráficos) |
+| `tests/` | 6 suites de pruebas (QtTest) de la PC; `tst_sinc` prueba la sincronización. Las del celular están en `movil-android/app/src/test/` |
 
 Si renombrás un widget en Designer, hay que cambiarlo también en el `.cpp` (el compilador avisa).
 
