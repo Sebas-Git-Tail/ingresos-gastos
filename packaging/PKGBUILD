@@ -8,7 +8,7 @@ pkgver=2.9.0
 pkgrel=1
 pkgdesc="Ingresos, gastos y saldo en pesos argentinos, con gráficos, CSV y sincronización con la app de Android (Qt6/C++)"
 arch=('x86_64')
-license=('GPL3')
+license=('GPL-3.0-only')
 
 depends=(
     'qt6-base'      # Widgets, SQL (con el driver de SQLite) y Network (sincronización)
