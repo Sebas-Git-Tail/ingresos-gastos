@@ -15,6 +15,7 @@ bool parsearPesos(const QString& texto, Centavos* centavos, bool conSigno = fals
 // ---- fechas
 QString nombreMes(int mes);                     // 1 -> "Enero"
 QString nombreMesCorto(int mes);                // 1 -> "Ene"
+QString nombreDia(const QDate& fecha);          // "Domingo"
 bool parsearFecha(const QString& texto, QDate* fecha);   // dd/MM/yyyy · d/M/yy · yyyy-MM-dd · dd-MM-yyyy
 
 // ---- búsqueda

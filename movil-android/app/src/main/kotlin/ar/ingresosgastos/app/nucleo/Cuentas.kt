@@ -1039,7 +1039,7 @@ class Cuentas(val ruta: String, abrirBd: (String) -> Bd) : BaseSinc {
                     val fecha = fechaEnMes(mes.year, mes.monthValue, r.dia)
                     if (fecha < desde) { mes = mes.plusMonths(1); continue }
                     if (fecha > hoy || (r.hasta != null && fecha > r.hasta)) break
-                    val uuid = "fijo-" + hash32(uuidFijo + "|" + "%04d-%02d".format(mes.year, mes.monthValue))
+                    val uuid = uuidMovimientoFijo(uuidFijo, mes)
                     if (db.valorEntero("SELECT id FROM movimientos WHERE uuid = ?", uuid) == null) {
                         // Fecha de cambio fija (la del día que corresponde) y sin autor: si los dos lo cargan, son idénticos
                         val mod = fecha.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -1054,6 +1054,105 @@ class Cuentas(val ruta: String, abrirBd: (String) -> Bd) : BaseSinc {
             cargados
         }
     } catch (_: Exception) { 0 }
+
+    /** El uuid del movimiento que carga un fijo en un mes. */
+    private fun uuidMovimientoFijo(uuidRecurrente: String, mes: LocalDate) =
+        "fijo-" + hash32(uuidRecurrente + "|" + "%04d-%02d".format(mes.year, mes.monthValue))
+
+    // ====================================================================== cuánto se puede gastar hoy
+
+    /** De todas las cuentas, aunque se esté mirando una. */
+    fun gastoDiario(hoy: LocalDate? = LocalDate.now()): GastoDiario {
+        if (hoy == null) return GastoDiario()
+        val primero = hoy.withDayOfMonth(1)
+        val ultimo = primero.plusMonths(1).minusDays(1)
+        val dias = ultimo.dayOfMonth - hoy.dayOfMonth + 1
+        return try {
+            var total = db.valorEntero("SELECT COALESCE(SUM(presupuesto), 0) FROM categorias WHERE borrado = 0 AND tipo = 'gasto' AND presupuesto > 0") ?: 0L
+            val porPresupuesto = total > 0
+            if (!porPresupuesto)
+                total = db.valorEntero("SELECT COALESCE(SUM(m.monto), 0) FROM movimientos m JOIN categorias c ON c.id = m.categoria_id " +
+                    "WHERE m.borrado = 0 AND c.tipo = 'ingreso' AND m.fecha >= ? AND m.fecha <= ?" + SIN_TRANSFERENCIAS,
+                    primero.toString(), hoy.toString()) ?: 0L
+            if (total <= 0) return GastoDiario(porPresupuesto = porPresupuesto, total = total, dias = dias)
+
+            // Con presupuestos, solo lo que se gasta en esas categorías: lo demás no estaba en la cuenta
+            val filtro = if (porPresupuesto) " AND c.borrado = 0 AND c.presupuesto > 0" else ""
+            var gastado = 0L
+            var gastadoHoy = 0L
+            db.consultar("SELECT COALESCE(SUM(m.monto), 0), COALESCE(SUM(CASE WHEN m.fecha = ? AND m.uuid NOT LIKE 'fijo-%' THEN m.monto ELSE 0 END), 0) " +
+                "FROM movimientos m JOIN categorias c ON c.id = m.categoria_id " +
+                "WHERE m.borrado = 0 AND c.tipo = 'gasto' AND m.fecha >= ? AND m.fecha <= ?" + SIN_TRANSFERENCIAS + filtro,
+                hoy.toString(), primero.toString(), ultimo.toString()) {
+                gastado = it.entero(0)
+                gastadoHoy = it.entero(1)
+            }
+
+            // Los fijos de este mes que faltan (si ya se cargó, aunque después se haya borrado, no se cuenta otra vez)
+            val fijos = mutableListOf<Pair<Recurrente, String>>()
+            db.consultar(SELECT_RECURRENTE + "AND r.activo = 1 AND c.tipo = 'gasto'" + filtro) { fijos += leerRecurrente(it) to it.texto(12) }
+            var pendientes = 0L
+            for ((r, uuidRecurrente) in fijos) {
+                val desde = r.desde ?: continue
+                val fecha = fechaEnMes(hoy.year, hoy.monthValue, r.dia)
+                if (fecha < desde || (r.hasta != null && fecha > r.hasta)) continue
+                if (db.valorEntero("SELECT id FROM movimientos WHERE uuid = ?", uuidMovimientoFijo(uuidRecurrente, primero)) != null) continue
+                pendientes += r.monto
+            }
+            GastoDiario(true, porPresupuesto, total, gastado, gastadoHoy, pendientes, dias)
+        } catch (_: Exception) {
+            GastoDiario()
+        }
+    }
+
+    // ====================================================================== tu mes en cinco tarjetas
+
+    /** De la cuenta que se mira; mes: cualquier día de ese mes. */
+    fun resumenMes(mes: LocalDate?, hoy: LocalDate? = LocalDate.now()): ResumenMes {
+        if (mes == null || hoy == null) return ResumenMes()
+        val primero = mes.withDayOfMonth(1)
+        val ultimo = primero.plusMonths(1).minusDays(1)
+        if (ultimo >= hoy) return ResumenMes(mes = primero)             // todavía no terminó
+        val total = totales(primero, ultimo)
+        if (total.gastos <= 0) return ResumenMes(mes = primero, total = total)
+
+        // Qué subió y qué bajó, en plata. Con empate, la primera (las listas vienen de mayor a menor y por nombre)
+        var subio = CambioCategoria()
+        var bajo = CambioCategoria()
+        val antes = totalesPorCategoria(primero.minusMonths(1), primero.minusDays(1), Tipo.Gasto)
+        if (antes.isNotEmpty()) {
+            val cambios = LinkedHashMap<Long, CambioCategoria>()
+            for (t in totalesPorCategoria(primero, ultimo, Tipo.Gasto)) cambios[t.categoriaId] = CambioCategoria(t.nombre, t.color, 0, t.total)
+            for (t in antes) cambios[t.categoriaId] = cambios[t.categoriaId]?.copy(antes = t.total) ?: CambioCategoria(t.nombre, t.color, t.total, 0)
+            for (c in cambios.values) {
+                if (c.diferencia > subio.diferencia) subio = c
+                if (c.diferencia < bajo.diferencia) bajo = c
+            }
+        }
+
+        return try {
+            // Con empate, el primero del mes; y dentro del día por uuid, que es el mismo en la PC y en el celular
+            fun buscar(columnas: String, final: String, leer: (Fila) -> Unit) {
+                val sql = StringBuilder("SELECT $columnas FROM movimientos m JOIN categorias c ON c.id = m.categoria_id " +
+                    "WHERE m.borrado = 0 AND c.tipo = 'gasto' AND m.fecha >= ? AND m.fecha <= ?" + SIN_TRANSFERENCIAS)
+                val params = mutableListOf<Any?>(primero.toString(), ultimo.toString())
+                filtrarCuenta(sql, params)
+                sql.append(final)
+                db.consultar(sql.toString(), *params.toTypedArray()) { leer(it) }
+            }
+            var r = ResumenMes(mes = primero, hayAntes = antes.isNotEmpty(), subio = subio, bajo = bajo, total = total)
+            buscar("m.fecha, c.nombre, m.descripcion, c.color, m.monto", "ORDER BY m.monto DESC, m.fecha, m.uuid LIMIT 1") {
+                r = r.copy(mayorFecha = fechaIso(it.texto(0)), mayorCategoria = it.texto(1), mayorDescripcion = it.texto(2),
+                    mayorColor = it.entero(3).toInt(), mayorMonto = it.entero(4))
+            }
+            buscar("m.fecha, SUM(m.monto) AS total, COUNT(*)", "GROUP BY m.fecha ORDER BY total DESC, m.fecha LIMIT 1") {
+                r = r.copy(diaCaro = fechaIso(it.texto(0)), diaTotal = it.entero(1), diaGastos = it.entero(2).toInt())
+            }
+            r.copy(hay = r.mayorFecha != null && r.diaCaro != null)
+        } catch (_: Exception) {
+            ResumenMes()
+        }
+    }
 
     // ====================================================================== importar
 

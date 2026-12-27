@@ -67,6 +67,21 @@ class Interprete(val c: Cuentas) {
             "resumen" -> "RESUMEN " + JSONArray(resumen())
             "informe" -> "INFORME " + JSONArray(informe(fecha(p.getOrElse(0) { "" }), fecha(p.getOrElse(1) { "" }),
                 num(p.getOrNull(2)).toInt(), num(p.getOrNull(3)).toInt()))
+            "gasto" -> {
+                val g = c.gastoDiario(fecha(p[0]))
+                val t = textosGastoDiario(g)
+                "GASTO " + JSONArray(listOf("${if (g.hay) 1 else 0}|${if (g.porPresupuesto) 1 else 0}|${g.total}|${g.gastado}|${g.gastadoHoy}|" +
+                    "${g.fijosPendientes}|${g.dias}", "${g.libre}|${g.porDia}|${g.paraHoy}", t.monto, t.detalle, t.ayuda, t.signo))
+            }
+            "mes" -> {
+                val r = c.resumenMes(fecha(p[0]), fecha(p.getOrElse(1) { "" }))
+                val t = textosResumenMes(r)
+                fun cambio(k: CambioCategoria) = "${k.nombre}|${k.color}|${k.antes}|${k.ahora}"
+                "MES " + JSONArray(listOf("${if (r.hay) 1 else 0}|${iso(r.mes)}|${if (r.hayAntes) 1 else 0}", cambio(r.subio), cambio(r.bajo),
+                    "${iso(r.mayorFecha)}|${r.mayorCategoria}|${r.mayorDescripcion}|${r.mayorColor}|${r.mayorMonto}",
+                    "${iso(r.diaCaro)}|${r.diaTotal}|${r.diaGastos}|${r.total.ingresos}|${r.total.gastos}", t.titulo, t.mes) +
+                    t.tarjetas.map { "${it.titulo}|${it.valor}|${it.signoValor}|${it.color}|${it.renglon}|${it.signoRenglon}|${it.detalle}" })
+            }
             "cambios" -> "CAMBIOS " + c.cambiosDesde(num(p.getOrNull(0)))
             "aplicar" -> {
                 val r = c.aplicarCambios(JSONArray(resto))

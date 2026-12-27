@@ -7,6 +7,7 @@
 #include "dialogocuentas.h"
 #include "dialogofijos.h"
 #include "dialogofechas.h"
+#include "dialogomes.h"
 #include "dialogomovimiento.h"
 #include "dialogosincronizacion.h"
 #include "dialogotransferencia.h"
@@ -113,6 +114,14 @@ bool leerArchivo(const QString& ruta, LecturaCsv* lectura, QString* error)
         return false;
     }
     return true;
+}
+
+// El último mes cerrado que ya se miró (o cuyo aviso se cerró), como «2026-11»: no se vuelve a ofrecer solo
+QString claveMes(const QDate& mes) { return mes.toString(QStringLiteral("yyyy-MM")); }
+bool resumenVisto(const QDate& mes) { return QSettings().value(QStringLiteral("resumen/visto")).toString() >= claveMes(mes); }
+void marcarResumenVisto(const QDate& mes)
+{
+    if (!resumenVisto(mes)) QSettings().setValue(QStringLiteral("resumen/visto"), claveMes(mes));
 }
 
 } // namespace
@@ -228,6 +237,11 @@ VentanaPrincipal::VentanaPrincipal(Cuentas& cuentas, QWidget* parent)
         refrescar();
     });
     connect(ui->labelAvisos, &QLabel::linkActivated, this, [this] { abrirCategorias(); });
+    connect(ui->btnVerResumen, &QToolButton::clicked, this, &VentanaPrincipal::abrirResumen);
+    connect(ui->btnCerrarResumen, &QToolButton::clicked, this, [this] {
+        marcarResumenVisto(resumen_.mes);
+        cargarResumen();
+    });
     connect(ui->actionSaldoInicial, &QAction::triggered, this, &VentanaPrincipal::pedirSaldoInicial);
     connect(ui->actionImportar, &QAction::triggered, this, &VentanaPrincipal::pedirImportar);
     connect(ui->actionExportar, &QAction::triggered, this, &VentanaPrincipal::pedirExportar);
@@ -264,7 +278,7 @@ VentanaPrincipal::VentanaPrincipal(Cuentas& cuentas, QWidget* parent)
     respaldar();
     auto* reloj = new QTimer(this);
     connect(reloj, &QTimer::timeout, this, [this] {
-        if (cargarFijos() > 0) refrescar();
+        if (cargarFijos() > 0 || diaCargado_ != QDate::currentDate()) refrescar();
         respaldar();
     });
     reloj->start(60 * 60 * 1000);
@@ -432,6 +446,13 @@ QPair<QDate, QDate> VentanaPrincipal::rango() const
     return {QDate(), QDate()};
 }
 
+bool VentanaPrincipal::miraHoy() const
+{
+    const auto [desde, hasta] = rango();
+    const QDate hoy = QDate::currentDate();
+    return !desde.isValid() || !hasta.isValid() || (desde <= hoy && hoy <= hasta);
+}
+
 QString VentanaPrincipal::textoPeriodo() const
 {
     switch (vista_) {
@@ -450,6 +471,7 @@ QString VentanaPrincipal::textoPeriodo() const
 
 void VentanaPrincipal::refrescar()
 {
+    diaCargado_ = QDate::currentDate();
     ui->labelPeriodo->setText(textoPeriodo());
     const bool navegable = vista_ != Vista::Todo;
     ui->btnAnterior->setEnabled(navegable);
@@ -466,6 +488,7 @@ void VentanaPrincipal::refrescar()
     cargarGraficos();
     cargarTotales();
     cargarAvisos();
+    cargarResumen();
 }
 
 void VentanaPrincipal::cargarCuentas()
@@ -501,6 +524,33 @@ void VentanaPrincipal::cargarAvisos()
     ui->labelAvisos->setText(html + QStringLiteral(" — <a href=\"categorias\" style=\"color:%1\">Presupuestos</a>")
                                         .arg(tema::colores().acento.name()));
     ui->labelAvisos->show();
+}
+
+void VentanaPrincipal::cargarResumen()
+{
+    // En un mes que ya terminó está siempre. Mirando hoy, se ofrece el del mes que acaba de cerrar hasta que se lo
+    // mira o se cierra el aviso.
+    const QDate hoy = QDate::currentDate();
+    const QDate esteMes(hoy.year(), hoy.month(), 1);
+    const bool cerrado = vista_ == Vista::Mes && periodo_ < esteMes;
+    QDate mes;
+    if (cerrado) mes = periodo_;
+    else if (miraHoy() && !resumenVisto(esteMes.addMonths(-1))) mes = esteMes.addMonths(-1);
+    resumen_ = mes.isValid() ? cuentas_.resumenMes(mes, hoy) : ResumenMes();
+    ui->frameResumen->setVisible(resumen_.hay);
+    if (!resumen_.hay) return;
+    ui->btnVerResumen->setText(textosResumenMes(resumen_).titulo);
+    ui->btnCerrarResumen->setVisible(!cerrado);
+}
+
+void VentanaPrincipal::abrirResumen()
+{
+    if (!resumen_.hay) return;
+    const QString cuenta = cuentas_.cuentaVista() ? ui->comboCuenta->currentText() : QString();
+    DialogoMes(textosResumenMes(resumen_), cuenta, this).exec();
+    const QDate hoy = QDate::currentDate();
+    if (resumen_.mes == QDate(hoy.year(), hoy.month(), 1).addMonths(-1)) marcarResumenVisto(resumen_.mes);
+    cargarResumen();
 }
 
 void VentanaPrincipal::cargarMovimientos()
@@ -615,8 +665,21 @@ void VentanaPrincipal::cargarTarjetas()
     const QString fondo = tema::colores().superficie.name();
     ui->frameIngresos->setStyleSheet(estilo.arg(ui->frameIngresos->objectName(), tema.grilla.name(), tema.serie[0].name(), fondo));
     ui->frameGastos->setStyleSheet(estilo.arg(ui->frameGastos->objectName(), tema.grilla.name(), tema.serie[1].name(), fondo));
-    ui->frameResultado->setStyleSheet(QStringLiteral("#frameResultado { background: %2; border: 1px solid %1; border-radius: 10px; }")
-                                          .arg(tema.grilla.name(), fondo));
+    for (QFrame* f : {ui->frameResultado, ui->frameHoy})      // sin rayita: no son una serie de los gráficos
+        f->setStyleSheet(QStringLiteral("#%3 { background: %2; border: 1px solid %1; border-radius: 10px; }")
+                             .arg(tema.grilla.name(), fondo, f->objectName()));
+
+    // «Hoy podés gastar»: solo si lo que se mira incluye hoy, y si hay presupuestos o ingresos de dónde sacar la cuenta
+    const GastoDiario diario = miraHoy() ? cuentas_.gastoDiario(hoy) : GastoDiario();
+    ui->frameHoy->setVisible(diario.hay);
+    if (diario.hay) {
+        const TextosGastoDiario textos = textosGastoDiario(diario);
+        ui->labelHoy->setText(textos.monto);
+        pintarMonto(ui->labelHoy, textos.signo);
+        ui->labelHoyDetalle->setText(textos.detalle);
+        ui->labelHoyDetalle->setStyleSheet(QStringLiteral("QLabel { color: %1; }").arg(tema::colores().texto3.name()));
+        ui->frameHoy->setToolTip(textos.ayuda);
+    }
 
     const int visibles = filtro_->rowCount();
     const int total = modelo_->rowCount();
@@ -996,6 +1059,9 @@ void VentanaPrincipal::armarEstilo()
     ui->btnAnterior->setText(QString());
     ui->btnSiguiente->setText(QString());
     ui->btnHoy->setIcon(tema::icono(QStringLiteral("calendario")));
+    ui->btnCerrarResumen->setIcon(tema::icono(QStringLiteral("cerrar"), c.texto3));
+    ui->btnCerrarResumen->setText(QString());
+    ui->tabWidget->setCornerWidget(ui->frameResumen);        // a la derecha de las pestañas: así no ocupa alto
     ui->btnEditar->setIcon(tema::icono(QStringLiteral("editar")));
     ui->btnEliminar->setIcon(tema::icono(QStringLiteral("borrar"), c.error));
     tema::marcarPeligro(ui->btnEliminar);
@@ -1019,6 +1085,8 @@ void VentanaPrincipal::armarEstilo()
         ui->labelAvisos->setStyleSheet(QStringLiteral("QLabel { background: rgba(%1, %2, %3, 0.12); border: 1px solid rgba(%1, %2, %3, 0.4);"
                                                       " border-radius: 8px; padding: 6px 12px; }")
                                            .arg(aviso.red()).arg(aviso.green()).arg(aviso.blue()));
+        ui->btnVerResumen->setIcon(tema::icono(QStringLiteral("grafico"), tema::colores().acento));
+        ui->btnVerResumen->setStyleSheet(QStringLiteral("QToolButton { color: %1; }").arg(tema::colores().acento.name()));
     };
     estiloDeColores();
     tema::alCambiarModo(this, estiloDeColores);
@@ -1321,4 +1389,7 @@ void VentanaPrincipal::changeEvent(QEvent* e)
 {
     QMainWindow::changeEvent(e);
     if (e->type() == QEvent::PaletteChange) refrescar();   // cambió el tema claro/oscuro: recolorear
+    // Quedó abierta de un día para otro: al volver a ella, lo de «hoy» es de hoy (sin esperar al reloj de cada hora)
+    if (e->type() == QEvent::ActivationChange && isActiveWindow() && diaCargado_.isValid() && diaCargado_ != QDate::currentDate())
+        refrescar();
 }

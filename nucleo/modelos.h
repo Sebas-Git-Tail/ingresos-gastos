@@ -82,6 +82,28 @@ struct EstadoPresupuesto {
     int porcentaje() const { return presupuesto > 0 ? int(gastado * 100 / presupuesto) : 0; }
 };
 
+// «¿Cuánto puedo gastar hoy?»: lo que queda del mes repartido entre los días que faltan.
+// Con presupuestos, sale de ellos (y cuentan solo los gastos y los fijos de esas categorías); sin ninguno,
+// de lo que ya entró este mes. Es de todas las cuentas, como los presupuestos.
+struct GastoDiario {
+    bool hay = false;               // false: ni presupuestos ni ingresos este mes (no hay de dónde sacar la cuenta)
+    bool porPresupuesto = false;
+    Centavos total = 0;             // la suma de los presupuestos, o lo que entró hasta hoy
+    Centavos gastado = 0;           // en todo el mes (también lo de hoy y lo anotado con fecha futura)
+    Centavos gastadoHoy = 0;        // hoy, sin los gastos fijos
+    Centavos fijosPendientes = 0;   // gastos fijos de este mes que todavía no se cargaron
+    int dias = 0;                   // los que quedan del mes, contando hoy
+    Centavos libre() const { return total - gastado - fijosPendientes; }
+    // Lo de cada día, como estaba al empezar el de hoy (en pesos enteros, para abajo): así lo que se gasta hoy
+    // se descuenta de lo de hoy y no de lo de mañana
+    Centavos porDia() const
+    {
+        const Centavos base = libre() + gastadoHoy;
+        return base > 0 && dias > 0 ? base / dias / 100 * 100 : 0;
+    }
+    Centavos paraHoy() const { return porDia() - gastadoHoy; }   // negativo: hoy se gastó de más
+};
+
 // Total de una categoría en un período (para la torta y la tabla de totales)
 struct TotalCategoria {
     qint64 categoriaId = 0;
@@ -105,6 +127,34 @@ struct TotalPeriodo {
     Centavos ingresos = 0;
     Centavos gastos = 0;
     Centavos saldo() const { return ingresos - gastos; }
+};
+
+// Cuánto cambió lo gastado en una categoría contra el mes anterior
+struct CambioCategoria {
+    QString nombre;             // vacío: ninguna (ni subió ni bajó, o no hay contra qué comparar)
+    int color = 0;
+    Centavos antes = 0;
+    Centavos ahora = 0;
+    Centavos diferencia() const { return ahora - antes; }
+};
+
+// «Tu mes en cinco tarjetas»: qué subió, qué bajó, el gasto más grande, el día más caro y cuánto quedó.
+// Solo de un mes que ya terminó y tuvo gastos. Es de la cuenta que se mira, como las tarjetas del período.
+struct ResumenMes {
+    bool hay = false;
+    QDate mes;                  // el día 1
+    bool hayAntes = false;      // el mes anterior tuvo gastos: hay contra qué comparar
+    CambioCategoria subio;      // la categoría de gasto que más plata subió
+    CambioCategoria bajo;       // y la que más bajó
+    QDate mayorFecha;           // el gasto más grande
+    QString mayorCategoria;
+    QString mayorDescripcion;
+    int mayorColor = 0;
+    Centavos mayorMonto = 0;
+    QDate diaCaro;              // el día que más se gastó
+    Centavos diaTotal = 0;
+    int diaGastos = 0;          // cuántos gastos hubo ese día
+    TotalPeriodo total;
 };
 
 inline QString textoTipo(Tipo t) { return t == Tipo::Ingreso ? QStringLiteral("Ingreso") : QStringLiteral("Gasto"); }

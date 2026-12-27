@@ -150,3 +150,118 @@ fun signoVariacion(actual: Long, anterior: Long): Int {
     if (t.isEmpty() || t == "igual") return 0
     return if (actual > anterior) 1 else -1
 }
+
+// ====================================================================== cuánto se puede gastar hoy
+
+/** «Hoy podés gastar»: lo que se muestra de [Cuentas.gastoDiario]. */
+data class TextosGastoDiario(
+    val monto: String = "",         // "$ 8.500,00" (nunca negativo)
+    val detalle: String = "",       // "Quedan $ 42.500,00 para 5 días" · "Desde mañana, $ 8.000,00 por día"
+    val ayuda: String = "",         // de dónde sale la cuenta, un renglón por dato
+    val signo: Int = 0,             // 1 se puede, -1 hoy o en el mes se gastó de más, 0 ni una ni otra
+)
+
+fun textosGastoDiario(g: GastoDiario): TextosGastoDiario {
+    if (!g.hay) return TextosGastoDiario()
+    val libre = g.libre
+    val paraHoy = g.paraHoy
+    val detalle: String
+    val signo: Int
+    if (libre + g.gastadoHoy <= 0) {                    // ya no quedaba nada antes de hoy
+        detalle = when {
+            !g.porPresupuesto -> "Ya gastaste lo que entró este mes"
+            libre < 0 -> "Te pasaste del presupuesto por ${formatearPesos(-libre)}"
+            else -> "Ya usaste todo el presupuesto"
+        }
+        signo = if (g.porPresupuesto && libre < 0) -1 else 0
+    } else if (paraHoy > 0) {
+        detalle = if (g.dias == 1) "Es el último día del mes" else "Quedan ${formatearPesos(libre)} para ${g.dias} días"
+        signo = 1
+    } else {                                            // lo de hoy ya se gastó
+        val manana = if (libre > 0 && g.dias > 1) libre / (g.dias - 1) / 100 * 100 else 0L
+        detalle = when {
+            g.dias == 1 -> "Es el último día del mes"
+            manana > 0 -> "Desde mañana, ${formatearPesos(manana)} por día"
+            else -> "Ya no queda para el resto del mes"
+        }
+        signo = if (paraHoy < 0) -1 else 0
+    }
+    val a = mutableListOf<String>()
+    a += (if (g.porPresupuesto) "Presupuestos del mes: " else "Entró este mes: ") + formatearPesos(g.total)
+    a += (if (g.porPresupuesto) "Gastado en esas categorías: " else "Gastado este mes: ") + formatearPesos(g.gastado)
+    if (g.fijosPendientes > 0) a += "Gastos fijos que faltan: ${formatearPesos(g.fijosPendientes)}"
+    a += "Para cada día, contando hoy (${if (g.dias == 1) "queda 1" else "quedan ${g.dias}"}): ${formatearPesos(g.porDia)}"
+    if (g.gastadoHoy > 0) a += "Hoy ya gastaste: ${formatearPesos(g.gastadoHoy)}"
+    if (!g.porPresupuesto) a += "Si ponés presupuestos en Categorías, la cuenta sale de ellos."
+    return TextosGastoDiario(formatearPesos(maxOf(0L, paraHoy)), detalle, a.joinToString("\n"), signo)
+}
+
+// ====================================================================== tu mes en cinco tarjetas
+
+data class TarjetaMes(
+    val titulo: String,             // "Lo que más subió"
+    val valor: String,              // en grande: "Transporte" · "$ 120.000,00" · "Domingo 8"
+    val signoValor: Int = 0,        // para pintarlo: 1 verde, -1 rojo, 0 color normal
+    val color: Int = -1,            // color de la categoría (0 a 7), o -1 si la tarjeta no es de una
+    val renglon: String = "",       // "$ 30.000,00 más que en octubre" (puede ir vacío)
+    val signoRenglon: Int = 0,
+    val detalle: String = "",       // "De $ 65.000,00 a $ 95.000,00 (+46 %)"
+)
+
+/** «Tu mes en cinco tarjetas»: lo que se muestra de [Cuentas.resumenMes]. */
+data class TextosResumenMes(
+    val titulo: String = "",        // "Tu noviembre en cinco tarjetas"; vacío si no hay resumen
+    val mes: String = "",           // "Noviembre 2026"
+    val tarjetas: List<TarjetaMes> = emptyList(),   // siempre cinco
+)
+
+/** Parte del total, en por ciento entero para abajo: «El 28 % de…» · «Menos del 1 % de…» */
+private fun parteDe(parte: Long, total: Long): String {
+    val pct = if (total > 0) parte * 100 / total else 0
+    return if (pct > 0) "El $pct % de" else "Menos del 1 % de"
+}
+
+private fun tarjetaCambio(r: ResumenMes, c: CambioCategoria, subio: Boolean, mes: String, antes: String): TarjetaMes {
+    val titulo = if (subio) "Lo que más subió" else "Lo que más bajó"
+    if (!r.hayAntes) return TarjetaMes(titulo, "Sin comparación", detalle = "En $antes no hay gastos anotados")
+    if (c.nombre.isEmpty())
+        return TarjetaMes(titulo, "Nada", detalle = "No gastaste ${if (subio) "más" else "menos"} que en $antes en ninguna categoría")
+    val detalle = when {
+        c.antes <= 0 -> "En $antes no habías gastado en esto"
+        c.ahora <= 0 -> "En $mes no gastaste en esto"
+        else -> "De ${formatearPesos(c.antes)} a ${formatearPesos(c.ahora)}" +
+            (if (signoVariacion(c.ahora, c.antes) != 0) " (${textoVariacion(c.ahora, c.antes)})" else "")
+    }
+    return TarjetaMes(titulo, c.nombre, color = c.color, detalle = detalle,
+        renglon = "${formatearPesos(Math.abs(c.diferencia))} ${if (subio) "más" else "menos"} que en $antes",
+        signoRenglon = if (subio) -1 else 1)                    // gastar más es malo (rojo)
+}
+
+fun textosResumenMes(r: ResumenMes): TextosResumenMes {
+    val primero = r.mes
+    val mayorFecha = r.mayorFecha
+    val diaCaro = r.diaCaro
+    if (!r.hay || primero == null || mayorFecha == null || diaCaro == null) return TextosResumenMes()
+    val mes = nombreMes(primero.monthValue).lowercase()
+    val antes = nombreMes(primero.minusMonths(1).monthValue).lowercase()
+    val saldo = r.total.saldo
+    return TextosResumenMes("Tu $mes en cinco tarjetas", "${nombreMes(primero.monthValue)} ${primero.year}", listOf(
+        tarjetaCambio(r, r.subio, true, mes, antes),
+        tarjetaCambio(r, r.bajo, false, mes, antes),
+        TarjetaMes("El gasto más grande", formatearPesos(r.mayorMonto), -1, r.mayorColor,
+            if (r.mayorDescripcion.isEmpty()) r.mayorCategoria else "${r.mayorCategoria}: ${r.mayorDescripcion}",
+            detalle = "${nombreDia(mayorFecha)} ${mayorFecha.dayOfMonth} de $mes"),
+        TarjetaMes("El día más caro", "${nombreDia(diaCaro)} ${diaCaro.dayOfMonth}",
+            renglon = "${formatearPesos(r.diaTotal)} en ${r.diaGastos} ${if (r.diaGastos == 1) "gasto" else "gastos"}", signoRenglon = -1,
+            detalle = "${parteDe(r.diaTotal, r.total.gastos)} lo que gastaste en el mes"),
+        TarjetaMes("Lo que quedó", formatearPesosConSigno(saldo), if (saldo > 0) 1 else if (saldo < 0) -1 else 0,
+            renglon = when {
+                r.total.ingresos <= 0 -> "En $mes no hay ingresos anotados"
+                saldo > 0 -> "${parteDe(saldo, r.total.ingresos)} lo que entró"
+                saldo < 0 -> "Gastaste más de lo que entró"
+                else -> "Gastaste justo lo que entró"
+            },
+            detalle = if (r.total.ingresos > 0) "Entraron ${formatearPesos(r.total.ingresos)} y gastaste ${formatearPesos(r.total.gastos)}"
+                      else "Gastaste ${formatearPesos(r.total.gastos)}"),
+    ))
+}

@@ -3,6 +3,21 @@
 Lo que cambió en cada versión (la PC y el celular). La app lo muestra la primera vez que se abre una versión
 nueva y siempre desde «Novedades» en el menú. Los cambios marcados [Sebastián] solo aparecen en sus equipos.
 
+## 2.10.0 (27/12/2026)
+- Nuevo: «Hoy podés gastar». Arriba, junto a los totales del mes, la app te dice cuánto podés gastar hoy para llegar a
+  fin de mes. Si pusiste presupuestos en las categorías, la cuenta sale de ellos; si no, de lo que entró este mes.
+- Ya descuenta los gastos fijos que todavía faltan. Y si hoy gastás algo, se resta de lo de hoy: a los otros días les
+  sigue tocando lo mismo, salvo que te pases.
+- Para ver de dónde sale la cuenta: en el celular tocá la tarjeta, y en la PC dejá el mouse encima.
+- Nuevo: «Tu mes en cinco tarjetas». Cuando termina un mes, la app te ofrece un resumen: qué subió, qué bajó, el gasto
+  más grande, el día más caro y cuánto quedó. Si no lo querés ver, se cierra con la ×.
+- El resumen de cualquier mes que ya terminó está siempre: andá a ese mes con la flecha de arriba. En la PC está a la
+  derecha de las pestañas; en el celular, debajo de los totales.
+- [Sebastián] Cuentas::gastoDiario() y textosGastoDiario() en C++ y Kotlin, comparados día por día en CruzadaTest.
+- [Sebastián] Cuentas::resumenMes() y textosResumenMes(), también cruzados. Sigue la cuenta que se mira. El último mes
+  visto se guarda en cada equipo («resumen/visto»), no se sincroniza.
+  No cambia la base ni la sincronización: la PC y el celular se pueden actualizar por separado.
+
 ## 2.9.0 (05/12/2026)
 - Celular: la app es nueva por dentro. Se ve y se usa igual, con tus mismos movimientos, cuentas,
   presupuestos y gráficos, y sigue sincronizando con la PC como siempre: se actualiza encima sin perder nada.

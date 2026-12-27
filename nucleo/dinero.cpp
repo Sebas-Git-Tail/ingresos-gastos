@@ -112,6 +112,12 @@ QString nombreMesCorto(int mes)
     return nombreMes(mes).left(3);
 }
 
+QString nombreDia(const QDate& fecha)
+{
+    static const char* const nombres[] = {"Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"};
+    return fecha.isValid() ? QString::fromUtf8(nombres[fecha.dayOfWeek() - 1]) : QString();
+}
+
 bool parsearFecha(const QString& texto, QDate* fecha)
 {
     const QString t = texto.trimmed();

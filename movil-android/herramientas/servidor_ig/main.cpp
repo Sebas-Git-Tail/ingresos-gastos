@@ -6,8 +6,8 @@
 //   mov {"id","f","cat","mo","d","cu"} (id 0 = nuevo) | eliminar id | restaurar id
 //   transf {"id","f","de","a","mo","d"} | cuenta saldo nombre | renombrarCuenta id nombre | saldoCuenta id c
 //   eliminarCuenta id moverA | fijo {"id","cat","cu","mo","d","dia","de","ha","ac"} | eliminarFijo id | generar AAAA-MM-DD
-//   importar "csv" | previsualizar "csv" | csv | informe desde|- hasta|- anio mes
-// Respuestas: PUERTO n | CODIGO n | OK [id...] | NO texto | RESUMEN json | INFORME json | CAMBIOS json | CSV json
+//   importar "csv" | previsualizar "csv" | csv | informe desde|- hasta|- anio mes | gasto AAAA-MM-DD | mes AAAA-MM-DD hoy
+// Respuestas: PUERTO n | CODIGO n | OK [id...] | NO texto | RESUMEN json | INFORME json | GASTO json | MES json | CAMBIOS json | CSV json
 //             PARES n | DISPOSITIVO d | SECUENCIA n | EMPAREJADO nombre | SINCRONIZADO r e | FALLO texto
 #include "csv.h"
 #include "db.h"
@@ -42,8 +42,8 @@ QJsonArray resumen(Cuentas& c)
 {
     QStringList l;
     for (const Movimiento& m : c.movimientos())
-        l << QStringLiteral("mov|%1|%2|%3|%4|%5|%6|%7|%8").arg(iso(m.fecha), m.categoria, textoTipo(m.tipo)).arg(m.monto)
-                 .arg(m.descripcion, m.cuenta).arg(m.transferencia ? 1 : 0).arg(m.cuentaContraria);
+        l << QStringList{QStringLiteral("mov"), iso(m.fecha), m.categoria, textoTipo(m.tipo), QString::number(m.monto), m.descripcion, m.cuenta,
+                         QString::number(m.transferencia ? 1 : 0), m.cuentaContraria}.join(QLatin1Char('|'));   // sin .arg(): puede traer «%1»
     for (const Categoria& k : c.categorias())
         l << QStringLiteral("cat|%1|%2|%3|%4|%5").arg(k.nombre, textoTipo(k.tipo)).arg(k.color).arg(k.presupuesto).arg(k.movimientos);
     for (const CuentaDinero& k : c.cuentasDinero())
@@ -81,11 +81,38 @@ QJsonArray informe(Cuentas& c, const QDate& desde, const QDate& hasta, int anio,
     l << QStringLiteral("inicial|%1|%2").arg(c.categoriaInicial(Tipo::Ingreso)).arg(c.categoriaInicial(Tipo::Gasto));
     l << QStringLiteral("fechas|%1|%2").arg(iso(c.primeraFecha()), iso(c.ultimaFecha()));
     for (const Movimiento& m : c.movimientos(desde, hasta))
-        l << QStringLiteral("m|%1|%2|%3|%4|%5|%6|%7").arg(m.id).arg(iso(m.fecha), textoCategoria(m)).arg(m.monto).arg(m.descripcion, m.cuenta)
-                 .arg(textoBusqueda(m));
+        l << QStringList{QStringLiteral("m"), QString::number(m.id), iso(m.fecha), textoCategoria(m), QString::number(m.monto), m.descripcion, m.cuenta,
+                         textoBusqueda(m)}.join(QLatin1Char('|'));
     for (const Recurrente& r : c.recurrentes()) l << QStringLiteral("fijo|%1|%2|%3").arg(r.id).arg(r.categoria).arg(r.dia);
     QJsonArray a;
     for (const QString& x : l) a << x;
+    return a;
+}
+
+// «¿Cuánto puedo gastar hoy?»: los números y los textos
+QJsonArray gasto(Cuentas& c, const QDate& hoy)
+{
+    const GastoDiario g = c.gastoDiario(hoy);
+    const TextosGastoDiario t = textosGastoDiario(g);
+    return {QStringLiteral("%1|%2|%3|%4|%5|%6|%7").arg(g.hay ? 1 : 0).arg(g.porPresupuesto ? 1 : 0).arg(g.total).arg(g.gastado)
+                .arg(g.gastadoHoy).arg(g.fijosPendientes).arg(g.dias),
+            QStringLiteral("%1|%2|%3").arg(g.libre()).arg(g.porDia()).arg(g.paraHoy()), t.monto, t.detalle, t.ayuda, t.signo};
+}
+
+// «Tu mes en cinco tarjetas»: los números y los textos
+QJsonArray mes(Cuentas& c, const QDate& mes, const QDate& hoy)
+{
+    const ResumenMes r = c.resumenMes(mes, hoy);
+    const TextosResumenMes t = textosResumenMes(r);
+    const auto n = [](qint64 v) { return QString::number(v); };
+    const auto iso = [](const QDate& d) { return d.toString(Qt::ISODate); };
+    const auto unir = [](const QStringList& l) { return l.join(QLatin1Char('|')); };
+    const auto cambio = [&](const CambioCategoria& k) { return unir({k.nombre, n(k.color), n(k.antes), n(k.ahora)}); };
+    QJsonArray a{unir({n(r.hay), iso(r.mes), n(r.hayAntes)}), cambio(r.subio), cambio(r.bajo),
+                 unir({iso(r.mayorFecha), r.mayorCategoria, r.mayorDescripcion, n(r.mayorColor), n(r.mayorMonto)}),
+                 unir({iso(r.diaCaro), n(r.diaTotal), n(r.diaGastos), n(r.total.ingresos), n(r.total.gastos)}), t.titulo, t.mes};
+    for (const TarjetaMes& k : t.tarjetas)
+        a << unir({k.titulo, k.valor, n(k.signoValor), n(k.color), k.renglon, n(k.signoRenglon), k.detalle});
     return a;
 }
 
@@ -126,6 +153,9 @@ int main(int argc, char* argv[])
         const QJsonObject o = QJsonDocument::fromJson(resto.toUtf8()).object();
         if (c == u"codigo") decir("CODIGO " + servidor.nuevoCodigo());
         else if (c == u"resumen") decir("RESUMEN " + json(resumen(cuentas)));
+        else if (c == u"gasto") decir("GASTO " + json(gasto(cuentas, QDate::fromString(p.value(0), Qt::ISODate))));
+        else if (c == u"mes")
+            decir("MES " + json(mes(cuentas, QDate::fromString(p.value(0), Qt::ISODate), QDate::fromString(p.value(1), Qt::ISODate))));
         else if (c == u"informe") {
             const QDate desde = QDate::fromString(p.value(0), Qt::ISODate), hasta = QDate::fromString(p.value(1), Qt::ISODate);
             decir("INFORME " + json(informe(cuentas, desde, hasta, p.value(2).toInt(), p.value(3).toInt())));

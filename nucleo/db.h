@@ -107,6 +107,11 @@ public:
     // se duplica; y si se borra, no vuelve. Devuelve cuántos cargó.
     int generarRecurrentes(const QDate& hoy = QDate::currentDate());
 
+    // ---- «¿Cuánto puedo gastar hoy?» (de todas las cuentas, aunque se esté mirando una)
+    GastoDiario gastoDiario(const QDate& hoy = QDate::currentDate()) const;
+    // ---- «Tu mes en cinco tarjetas» (de la cuenta que se mira); mes: cualquier día de ese mes
+    ResumenMes resumenMes(const QDate& mes, const QDate& hoy = QDate::currentDate()) const;
+
     // ---- saldo y totales
     Centavos saldoInicial() const;                     // de la cuenta que se mira (o de todas)
     void fijarSaldoInicial(Centavos c);                // de la cuenta que se mira (o de la principal)

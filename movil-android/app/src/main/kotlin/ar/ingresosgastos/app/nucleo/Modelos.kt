@@ -88,6 +88,29 @@ data class EstadoPresupuesto(
     val porcentaje: Int get() = if (presupuesto > 0) (gastado * 100 / presupuesto).toInt() else 0
 }
 
+/**
+ * «¿Cuánto puedo gastar hoy?»: lo que queda del mes repartido entre los días que faltan. Con presupuestos, sale de
+ * ellos (y cuentan solo los gastos y los fijos de esas categorías); sin ninguno, de lo que ya entró este mes.
+ * Es de todas las cuentas, como los presupuestos.
+ */
+data class GastoDiario(
+    val hay: Boolean = false,           // false: ni presupuestos ni ingresos este mes (no hay de dónde sacar la cuenta)
+    val porPresupuesto: Boolean = false,
+    val total: Long = 0,                // la suma de los presupuestos, o lo que entró hasta hoy
+    val gastado: Long = 0,              // en todo el mes (también lo de hoy y lo anotado con fecha futura)
+    val gastadoHoy: Long = 0,           // hoy, sin los gastos fijos
+    val fijosPendientes: Long = 0,      // gastos fijos de este mes que todavía no se cargaron
+    val dias: Int = 0,                  // los que quedan del mes, contando hoy
+) {
+    val libre: Long get() = total - gastado - fijosPendientes
+    /** Lo de cada día, como estaba al empezar el de hoy (en pesos enteros, para abajo): lo que se gasta hoy sale de lo de hoy. */
+    val porDia: Long get() {
+        val base = libre + gastadoHoy
+        return if (base > 0 && dias > 0) base / dias / 100 * 100 else 0
+    }
+    val paraHoy: Long get() = porDia - gastadoHoy       // negativo: hoy se gastó de más
+}
+
 data class TotalCategoria(val categoriaId: Long, val nombre: String, val tipo: Tipo, val color: Int, val total: Long)
 
 data class TotalEtiqueta(val nombre: String, var ingresos: Long = 0, var gastos: Long = 0, var movimientos: Int = 0) {
@@ -130,4 +153,30 @@ data class LecturaCsv(
     var error: String = "",
     val filas: MutableList<FilaImportada> = mutableListOf(),
     val avisos: MutableList<String> = mutableListOf(),
+)
+
+/** Cuánto cambió lo gastado en una categoría contra el mes anterior. Sin nombre: ninguna. */
+data class CambioCategoria(val nombre: String = "", val color: Int = 0, val antes: Long = 0, val ahora: Long = 0) {
+    val diferencia: Long get() = ahora - antes
+}
+
+/**
+ * «Tu mes en cinco tarjetas»: qué subió, qué bajó, el gasto más grande, el día más caro y cuánto quedó.
+ * Solo de un mes que ya terminó y tuvo gastos. Es de la cuenta que se mira, como las tarjetas del período.
+ */
+data class ResumenMes(
+    val hay: Boolean = false,
+    val mes: LocalDate? = null,                         // el día 1
+    val hayAntes: Boolean = false,                      // el mes anterior tuvo gastos: hay contra qué comparar
+    val subio: CambioCategoria = CambioCategoria(),     // la categoría de gasto que más plata subió
+    val bajo: CambioCategoria = CambioCategoria(),      // y la que más bajó
+    val mayorFecha: LocalDate? = null,                  // el gasto más grande
+    val mayorCategoria: String = "",
+    val mayorDescripcion: String = "",
+    val mayorColor: Int = 0,
+    val mayorMonto: Long = 0,
+    val diaCaro: LocalDate? = null,                     // el día que más se gastó
+    val diaTotal: Long = 0,
+    val diaGastos: Int = 0,                             // cuántos gastos hubo ese día
+    val total: TotalPeriodo = TotalPeriodo(),
 )

@@ -20,6 +20,8 @@ Track income, expenses and balance with editable categories, several accounts, b
 - **Categories** with colors, kept in alphabetical order; deleting one moves its movements instead of losing them.
 - **Several accounts** (cash, bank, Mercado Pago…) and **transfers** between them that don't count as income or expense.
 - **Budgets** per category with "close to budget" (80 %) and "over budget" warnings.
+- **"What can I spend today?"**: what is left of the budget (or of this month's income), minus the fixed expenses still to come, split over the remaining days.
+- **"Your month in five cards"**: once a month closes, what went up, what went down, the biggest expense, the most expensive day and what was left.
 - **Recurring movements** (salary, rent, internet…) added automatically on their day of the month.
 - **Charts**: monthly bars, pie charts by category; colors adapt to light and dark themes.
 - **Reports** that compare with the previous period ("+12 % vs October"), totals by month, category, year and `#tags`.
@@ -67,6 +69,8 @@ Ingresos, gastos y saldo con categorías editables, varias cuentas, presupuestos
 - **Categorías** con color, siempre por orden alfabético; al borrar una, sus movimientos pasan a otra y no se pierden.
 - **Varias cuentas** (efectivo, banco, Mercado Pago…) y **transferencias** entre ellas, que no cuentan como ingreso ni gasto.
 - **Presupuestos** por categoría con avisos de «Cerca del presupuesto» (80 %) y «Te pasaste».
+- **«Hoy podés gastar»**: lo que queda del presupuesto (o de lo que entró este mes), menos los gastos fijos que faltan, repartido entre los días que quedan.
+- **«Tu mes en cinco tarjetas»**: al cerrar un mes, qué subió, qué bajó, el gasto más grande, el día más caro y cuánto quedó.
 - **Movimientos fijos** (sueldo, alquiler, internet…) que se cargan solos el día elegido de cada mes.
 - **Gráficos**: barras por mes y tortas por categoría; los colores siguen el tema claro u oscuro.
 - **Reportes** que comparan con el período anterior («+12 % que en octubre»), totales por mes, categoría, año y `#etiquetas`.

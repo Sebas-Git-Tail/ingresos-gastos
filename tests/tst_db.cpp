@@ -1,5 +1,6 @@
 #include "db.h"
 #include "csv.h"
+#include "dinero.h"
 #include "reportes.h"
 #include <QTemporaryDir>
 #include <QSqlQuery>
@@ -425,6 +426,240 @@ private slots:
         malo.dia = 32;
         malo.desde = QDate(2026, 1, 1);
         QVERIFY(!c.guardarRecurrente(malo).ok);
+    }
+
+    // ---- 2.10.0: «¿Cuánto puedo gastar hoy?»
+
+    void gastoDiarioConPresupuestos()
+    {
+        Cuentas c(":memory:");
+        const QDate hoy(2026, 11, 26);                             // quedan 5 días: 26, 27, 28, 29 y 30
+        QVERIFY(!c.gastoDiario(hoy).hay);                          // ni presupuestos ni ingresos
+        const qint64 super = idDe(c, "Supermercado", Tipo::Gasto);
+        const qint64 servicios = idDe(c, "Servicios", Tipo::Gasto);
+        QVERIFY(c.fijarPresupuesto(super, 10000000).ok);
+        QVERIFY(c.fijarPresupuesto(servicios, 5000000).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 3}, "Supermercado", Tipo::Gasto, 6000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 10, 31}, "Supermercado", Tipo::Gasto, 900000)).ok);    // otro mes
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 4}, "Transporte", Tipo::Gasto, 700000)).ok);        // sin presupuesto
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 5}, "Sueldo", Tipo::Ingreso, 99000000)).ok);        // no entra en la cuenta
+
+        // Fijos: uno que falta (día 28), otro sin presupuesto y otro que ya terminó
+        Recurrente r;
+        r.categoriaId = servicios;
+        r.monto = 2000000;
+        r.dia = 28;
+        r.desde = QDate(2026, 11, 1);
+        const Resultado luz = c.guardarRecurrente(r);
+        QVERIFY(luz.ok);
+        r.hasta = QDate(2026, 11, 20);
+        QVERIFY(c.guardarRecurrente(r).ok);
+        r.hasta = QDate();
+        r.categoriaId = idDe(c, "Transporte", Tipo::Gasto);
+        QVERIFY(c.guardarRecurrente(r).ok);
+
+        GastoDiario g = c.gastoDiario(hoy);
+        QVERIFY(g.hay && g.porPresupuesto);
+        QCOMPARE(g.total, 15000000);
+        QCOMPARE(g.gastado, 6000000);
+        QCOMPARE(g.fijosPendientes, 2000000);
+        QCOMPARE(g.dias, 5);
+        QCOMPARE(g.libre(), 7000000);
+        QCOMPARE(g.paraHoy(), 1400000);                            // 70.000 / 5
+        TextosGastoDiario t = textosGastoDiario(g);
+        QCOMPARE(t.monto, QString("$ 14.000,00"));
+        QCOMPARE(t.detalle, QString("Quedan $ 70.000,00 para 5 días"));
+        QCOMPARE(t.signo, 1);
+        QVERIFY(t.ayuda.contains("Gastos fijos que faltan: $ 20.000,00"));
+
+        // Lo que se gasta hoy sale de lo de hoy, y a los otros días les sigue tocando lo mismo
+        QVERIFY(c.crearMovimiento(mov(c, hoy, "Supermercado", Tipo::Gasto, 400000)).ok);
+        g = c.gastoDiario(hoy);
+        QCOMPARE(g.porDia(), 1400000);
+        QCOMPARE(g.paraHoy(), 1000000);
+        QVERIFY(c.crearMovimiento(mov(c, hoy, "Supermercado", Tipo::Gasto, 1000000)).ok);
+        t = textosGastoDiario(c.gastoDiario(hoy));                 // justo lo de hoy
+        QCOMPARE(t.monto, QString("$ 0,00"));
+        QCOMPARE(t.detalle, QString("Desde mañana, $ 14.000,00 por día"));
+        QCOMPARE(t.signo, 0);
+        QVERIFY(c.crearMovimiento(mov(c, hoy, "Supermercado", Tipo::Gasto, 800000)).ok);
+        t = textosGastoDiario(c.gastoDiario(hoy));                 // de más: baja lo de los días que siguen
+        QCOMPARE(t.monto, QString("$ 0,00"));
+        QCOMPARE(t.detalle, QString("Desde mañana, $ 12.000,00 por día"));
+        QCOMPARE(t.signo, -1);
+
+        // El fijo que se carga hoy no es un gasto de más de hoy, y no se cuenta dos veces
+        const QDate dia28(2026, 11, 28);
+        const Centavos antes = c.gastoDiario(dia28).paraHoy();
+        QCOMPARE(c.generarRecurrentes(dia28), 2);
+        g = c.gastoDiario(dia28);
+        QCOMPARE(g.fijosPendientes, 0);
+        QCOMPARE(g.gastadoHoy, 0);
+        QCOMPARE(g.paraHoy(), antes);
+        // Borrado a mano: no vuelve a faltar
+        for (const Movimiento& m : c.movimientos(dia28, dia28)) QVERIFY(c.eliminarMovimiento(m.id).ok);
+        QCOMPARE(c.gastoDiario(dia28).fijosPendientes, 0);
+
+        // Mirar una sola cuenta no cambia el resultado
+        const Resultado banco = c.crearCuentaDinero("Banco");
+        QVERIFY(banco.ok);
+        const Centavos todas = c.gastoDiario(hoy).libre();
+        c.verCuenta(banco.id);
+        QCOMPARE(c.gastoDiario(hoy).libre(), todas);
+        c.verCuenta(0);
+
+        // Pasado del presupuesto
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 25}, "Supermercado", Tipo::Gasto, 20000000)).ok);
+        g = c.gastoDiario(hoy);
+        t = textosGastoDiario(g);
+        QCOMPARE(t.monto, QString("$ 0,00"));
+        QCOMPARE(t.detalle, QString("Te pasaste del presupuesto por %1").arg(formatearPesos(-g.libre())));
+        QCOMPARE(t.signo, -1);
+    }
+
+    void gastoDiarioSinPresupuestos()
+    {
+        Cuentas c(":memory:");
+        const QDate hoy(2026, 11, 21);                             // quedan 10 días
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 25}, "Sueldo", Tipo::Ingreso, 50000000)).ok);
+        QVERIFY(!c.gastoDiario(hoy).hay);                          // todavía no entró nada
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 2}, "Sueldo", Tipo::Ingreso, 10000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 3}, "Supermercado", Tipo::Gasto, 3000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 29}, "Transporte", Tipo::Gasto, 1000000)).ok);      // anotado para después
+        // Pasar plata de una cuenta a otra no es ingreso ni gasto
+        const Resultado banco = c.crearCuentaDinero("Banco");
+        QVERIFY(banco.ok);
+        Transferencia tr;
+        tr.fecha = hoy;
+        tr.desde = c.cuentaPrincipal();
+        tr.hasta = banco.id;
+        tr.monto = 2500000;
+        QVERIFY(c.guardarTransferencia(tr).ok);
+
+        GastoDiario g = c.gastoDiario(hoy);
+        QVERIFY(g.hay && !g.porPresupuesto);
+        QCOMPARE(g.total, 10000000);
+        QCOMPARE(g.gastado, 4000000);
+        QCOMPARE(g.gastadoHoy, 0);
+        QCOMPARE(g.dias, 10);
+        QCOMPARE(g.paraHoy(), 600000);
+        QVERIFY(textosGastoDiario(g).ayuda.contains("Entró este mes: $ 100.000,00"));
+
+        // Ya se gastó más de lo que entró: no es un error, puede ser plata de antes
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 20}, "Supermercado", Tipo::Gasto, 9000000)).ok);
+        const TextosGastoDiario t = textosGastoDiario(c.gastoDiario(hoy));
+        QCOMPARE(t.monto, QString("$ 0,00"));
+        QCOMPARE(t.detalle, QString("Ya gastaste lo que entró este mes"));
+        QCOMPARE(t.signo, 0);
+    }
+
+    void gastoDiarioFinDeMes()
+    {
+        Cuentas c(":memory:");
+        QVERIFY(c.fijarPresupuesto(idDe(c, "Supermercado", Tipo::Gasto), 1000050).ok);
+        QCOMPARE(c.gastoDiario({2026, 2, 1}).dias, 28);
+        QCOMPARE(c.gastoDiario({2028, 2, 1}).dias, 29);
+        const GastoDiario g = c.gastoDiario({2026, 11, 30});
+        QCOMPARE(g.dias, 1);
+        QCOMPARE(g.paraHoy(), 1000000);                            // en pesos enteros, para abajo
+        QCOMPARE(textosGastoDiario(g).detalle, QString("Es el último día del mes"));
+        QVERIFY(!c.gastoDiario(QDate()).hay);
+        QVERIFY(textosGastoDiario({}).monto.isEmpty());
+
+        // Un fijo del 31 en un mes de 30 días cae el último día
+        Recurrente r;
+        r.categoriaId = idDe(c, "Supermercado", Tipo::Gasto);
+        r.monto = 300000;
+        r.dia = 31;
+        r.desde = QDate(2026, 1, 1);
+        QVERIFY(c.guardarRecurrente(r).ok);
+        QCOMPARE(c.gastoDiario({2026, 11, 10}).fijosPendientes, 300000);
+    }
+
+    // ---- 2.10.0: «Tu mes en cinco tarjetas»
+
+    void resumenDelMes()
+    {
+        Cuentas c(":memory:");
+        const QDate hoy(2026, 12, 5);
+        QVERIFY(!c.resumenMes({2026, 11, 1}, hoy).hay);            // sin gastos
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 10, 3}, "Supermercado", Tipo::Gasto, 6500000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 10, 31}, "Vestimenta", Tipo::Gasto, 4500000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 10, 9}, "Salud", Tipo::Gasto, 1000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 2}, "Sueldo", Tipo::Ingreso, 50000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 8}, "Supermercado", Tipo::Gasto, 5000000, "Coto")).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 8}, "Vestimenta", Tipo::Gasto, 2500000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 30}, "Supermercado", Tipo::Gasto, 4500000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 11, 12}, "Salud", Tipo::Gasto, 1000000)).ok);
+        QVERIFY(c.crearMovimiento(mov(c, {2026, 12, 1}, "Supermercado", Tipo::Gasto, 90000000)).ok);   // otro mes
+
+        // El mes todavía no terminó: el último día tampoco
+        QVERIFY(!c.resumenMes({2026, 12, 1}, hoy).hay);
+        QVERIFY(!c.resumenMes({2026, 11, 1}, {2026, 11, 30}).hay);
+        QVERIFY(c.resumenMes({2026, 11, 1}, {2026, 12, 1}).hay);
+
+        ResumenMes r = c.resumenMes({2026, 11, 17}, hoy);          // cualquier día del mes
+        QVERIFY(r.hay && r.hayAntes);
+        QCOMPARE(r.mes, QDate(2026, 11, 1));
+        QCOMPARE(r.subio.nombre, QString("Supermercado"));
+        QCOMPARE(r.subio.diferencia(), 3000000);
+        QCOMPARE(r.bajo.nombre, QString("Vestimenta"));
+        QCOMPARE(r.bajo.diferencia(), -2000000);
+        QCOMPARE(r.mayorMonto, 5000000);
+        QCOMPARE(r.diaCaro, QDate(2026, 11, 8));
+        QCOMPARE(r.diaTotal, 7500000);
+        QCOMPARE(r.diaGastos, 2);
+
+        TextosResumenMes t = textosResumenMes(r);
+        QCOMPARE(t.titulo, QString("Tu noviembre en cinco tarjetas"));
+        QCOMPARE(t.mes, QString("Noviembre 2026"));
+        QCOMPARE(t.tarjetas.size(), 5);
+        QCOMPARE(t.tarjetas[0].renglon, QString("$ 30.000,00 más que en octubre"));
+        QCOMPARE(t.tarjetas[0].detalle, QString("De $ 65.000,00 a $ 95.000,00 (+46 %)"));
+        QCOMPARE(t.tarjetas[0].signoRenglon, -1);
+        QCOMPARE(t.tarjetas[1].renglon, QString("$ 20.000,00 menos que en octubre"));
+        QCOMPARE(t.tarjetas[1].signoRenglon, 1);
+        QCOMPARE(t.tarjetas[2].valor, QString("$ 50.000,00"));
+        QCOMPARE(t.tarjetas[2].renglon, QString("Supermercado: Coto"));
+        QCOMPARE(t.tarjetas[2].detalle, QString("Domingo 8 de noviembre"));
+        QCOMPARE(t.tarjetas[3].valor, QString("Domingo 8"));
+        QCOMPARE(t.tarjetas[3].renglon, QString("$ 75.000,00 en 2 gastos"));
+        QCOMPARE(t.tarjetas[3].detalle, QString("El 57 % de lo que gastaste en el mes"));
+        QCOMPARE(t.tarjetas[4].valor, QString("+$ 370.000,00"));
+        QCOMPARE(t.tarjetas[4].renglon, QString("El 74 % de lo que entró"));
+        QCOMPARE(t.tarjetas[4].detalle, QString("Entraron $ 500.000,00 y gastaste $ 130.000,00"));
+
+        // El primer mes no tiene contra qué compararse, y no hubo ingresos
+        t = textosResumenMes(c.resumenMes({2026, 10, 1}, hoy));
+        QCOMPARE(t.tarjetas[0].valor, QString("Sin comparación"));
+        QCOMPARE(t.tarjetas[1].detalle, QString("En septiembre no hay gastos anotados"));
+        QCOMPARE(t.tarjetas[4].renglon, QString("En octubre no hay ingresos anotados"));
+        QCOMPARE(t.tarjetas[4].signoValor, -1);
+
+        // Una transferencia no es un gasto; y mirando una cuenta, es de esa cuenta
+        const Resultado banco = c.crearCuentaDinero("Banco");
+        QVERIFY(banco.ok);
+        Transferencia tr;
+        tr.fecha = QDate(2026, 11, 20);
+        tr.desde = c.cuentaPrincipal();
+        tr.hasta = banco.id;
+        tr.monto = 30000000;
+        QVERIFY(c.guardarTransferencia(tr).ok);
+        QCOMPARE(c.resumenMes({2026, 11, 1}, hoy).mayorMonto, 5000000);
+        c.verCuenta(banco.id);
+        QVERIFY(!c.resumenMes({2026, 11, 1}, hoy).hay);
+        c.verCuenta(0);
+
+        // Lo borrado no cuenta
+        for (const Movimiento& m : c.movimientos({2026, 11, 8}, {2026, 11, 8})) QVERIFY(c.eliminarMovimiento(m.id).ok);
+        r = c.resumenMes({2026, 11, 1}, hoy);
+        QCOMPARE(r.diaCaro, QDate(2026, 11, 30));
+        QCOMPARE(r.bajo.nombre, QString("Vestimenta"));            // en noviembre ya no hay nada en Vestimenta
+        QCOMPARE(textosResumenMes(r).tarjetas[1].detalle, QString("En noviembre no gastaste en esto"));
+        QCOMPARE(textosResumenMes(r).tarjetas[0].valor, QString("Nada"));
+
+        QVERIFY(!c.resumenMes(QDate(), hoy).hay);
+        QVERIFY(textosResumenMes({}).titulo.isEmpty());
     }
 
     void importarConCuenta()

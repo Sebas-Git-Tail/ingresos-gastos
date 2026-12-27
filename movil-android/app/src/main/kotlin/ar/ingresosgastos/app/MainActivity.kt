@@ -36,6 +36,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ar.ingresosgastos.app.nucleo.TextosResumenMes
 import ar.ingresosgastos.app.ui.*
 import com.sebastian.comun.apps.ModeloApps
 import com.sebastian.comun.soporte.Novedades
@@ -55,6 +56,7 @@ sealed class Pantalla {
     data object Fijos : Pantalla()
     data object Sincronizacion : Pantalla()
     data object Apps : Pantalla()
+    class Resumen(val datos: TextosResumenMes, val cuenta: String) : Pantalla()
 }
 
 class MainActivity : ComponentActivity() {
@@ -154,6 +156,7 @@ private fun Ventana(c: Controlador, oscuro: Boolean) {
             "apps" -> apilar(Pantalla.Apps)
             "acerca" -> dialogo = "acerca"
             "rango" -> dialogo = "rango"
+            "resumen" -> { apilar(Pantalla.Resumen(c.resumen, c.nombreCuentaVista)); c.resumenVisto() }
         }
     }
 
@@ -235,6 +238,7 @@ private fun Ventana(c: Controlador, oscuro: Boolean) {
                 Pantalla.Cuentas -> PantallaCuentas(c, ::volver)
                 Pantalla.Fijos -> PantallaFijos(c, ::volver) { f -> apilar(Pantalla.EditorFijo(f)) }
                 Pantalla.Sincronizacion -> PantallaSincronizacion(c, ::volver)
+                is Pantalla.Resumen -> PantallaResumen(p.datos, p.cuenta, ::volver)
                 Pantalla.Apps -> Pagina("Apps y actualizaciones", ::volver) {
                     Box(Modifier.weight(1f)) { PaginaApps(apps, "Ingresos y Gastos") }
                 }

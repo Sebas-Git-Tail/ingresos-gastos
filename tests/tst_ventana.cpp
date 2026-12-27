@@ -6,9 +6,11 @@
 #include "dialogofijos.h"
 #include "dialogofechas.h"
 #include "dialogomovimiento.h"
+#include "dialogomes.h"
 #include "dialogosincronizacion.h"
 #include "dialogotransferencia.h"
 #include "graficos.h"
+#include "reportes.h"
 #include "csv.h"
 #include "sincronizacion.h"
 #include "ventanaprincipal.h"
@@ -395,6 +397,79 @@ private slots:
         QVERIFY(!aviso->isHidden());
         QVERIFY2(aviso->text().contains("Te pasaste"), qPrintable(aviso->text()));
         QVERIFY(aviso->text().contains("120 %"));
+    }
+
+    void tarjetaHoyPodesGastar()
+    {
+        Cuentas c(":memory:");
+        VentanaPrincipal w(c);
+        w.show();
+        auto* tarjeta = w.findChild<QFrame*>("frameHoy");
+        auto* monto = w.findChild<QLabel*>("labelHoy");
+        QVERIFY(tarjeta && monto);
+        QVERIFY(tarjeta->isHidden());                               // sin presupuestos ni ingresos no hay cuenta que hacer
+        QVERIFY(c.fijarPresupuesto(idCategoria(c, "Supermercado", Tipo::Gasto), 31000000).ok);
+        w.refrescar();
+        QVERIFY(!tarjeta->isHidden());
+        QCOMPARE(monto->text(), textosGastoDiario(c.gastoDiario()).monto);
+        QVERIFY(tarjeta->toolTip().contains("Presupuestos del mes: $ 310.000,00"));
+        // En otro mes no se muestra; al volver a hoy, sí
+        w.findChild<QToolButton*>("btnAnterior")->click();
+        QVERIFY(tarjeta->isHidden());
+        w.findChild<QPushButton*>("btnHoy")->click();
+        QVERIFY(!tarjeta->isHidden());
+    }
+
+    void tuMesEnCincoTarjetas()
+    {
+        QSettings().remove("resumen/visto");
+        Cuentas c(":memory:");
+        const QDate hoy = QDate::currentDate(), cerrado = QDate(hoy.year(), hoy.month(), 1).addMonths(-1);
+        VentanaPrincipal w(c);
+        w.show();
+        auto* renglon = w.findChild<QFrame*>("frameResumen");
+        auto* cerrar = w.findChild<QToolButton*>("btnCerrarResumen");
+        QVERIFY(renglon && cerrar);
+        QVERIFY(renglon->isHidden());                               // el mes pasado no tuvo gastos
+        QVERIFY(c.crearMovimiento(mov(c, cerrado.addDays(9), "Supermercado", Tipo::Gasto, 1200000, "Coto")).ok);
+        QVERIFY(c.crearMovimiento(mov(c, cerrado.addMonths(-1), "Transporte", Tipo::Gasto, 300000)).ok);
+        w.refrescar();
+        QVERIFY(!renglon->isHidden() && !cerrar->isHidden());       // mirando hoy, se ofrece el que acaba de cerrar
+        const QString titulo = textosResumenMes(c.resumenMes(cerrado)).titulo;
+        QCOMPARE(w.findChild<QToolButton*>("btnVerResumen")->text(), titulo);
+
+        // Se abre con las cinco tarjetas y ya no se ofrece solo; en su mes está siempre, y ahí no se puede cerrar
+        QStringList textos;
+        QTimer::singleShot(0, this, [&] {
+            auto* d = qobject_cast<DialogoMes*>(QApplication::activeModalWidget());
+            QVERIFY(d);
+            QCOMPARE(d->windowTitle(), titulo);
+            for (int i = 1; i <= 5; ++i) textos << d->findChild<QLabel*>(QStringLiteral("valor%1").arg(i))->text();
+            d->reject();
+        });
+        w.findChild<QToolButton*>("btnVerResumen")->click();
+        QCOMPARE(textos.size(), 5);
+        QCOMPARE(textos[0], QString("Supermercado"));
+        QCOMPARE(textos[1], QString("Transporte"));
+        QCOMPARE(textos[2], QString("$ 12.000,00"));
+        QCOMPARE(textos[4], QString("-$ 12.000,00"));
+        QVERIFY(renglon->isHidden());
+        w.moverPeriodo(-1);
+        QVERIFY(!renglon->isHidden() && cerrar->isHidden());
+        w.moverPeriodo(-1);
+        QVERIFY(!renglon->isHidden());
+        w.setVista(VentanaPrincipal::Vista::Anio);
+        QVERIFY(renglon->isHidden());                               // un año no es un mes
+
+        // La × lo cierra sin abrirlo, y tampoco vuelve
+        QSettings().remove("resumen/visto");
+        w.setVista(VentanaPrincipal::Vista::Mes);
+        w.setPeriodo(hoy);
+        QVERIFY(!renglon->isHidden());
+        cerrar->click();
+        QVERIFY(renglon->isHidden());
+        w.refrescar();
+        QVERIFY(renglon->isHidden());
     }
 
     void movimientoFijoDesdeElDialogo()

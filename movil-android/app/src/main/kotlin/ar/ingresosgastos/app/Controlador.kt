@@ -93,7 +93,6 @@ private class BaseConCandado(private val c: Cuentas) : BaseSinc {
 
 private val FORMATO_DIA = DateTimeFormatter.ofPattern("dd/MM/uuuu")
 private val FORMATO_DIA_HORA = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm")
-private val DIAS = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
 
 fun signo(c: Long) = if (c > 0) 1 else if (c < 0) -1 else 0
 
@@ -110,7 +109,7 @@ fun montoParaCampo(c: Long): String = formatearPesos(c).replace("$ ", "")
 /** "Domingo 1 de noviembre de 2026" (vacío si no es una fecha). */
 fun fechaTexto(iso: String): String {
     val d = fechaIso(iso) ?: return ""
-    return "${DIAS[d.dayOfWeek.value - 1]} ${d.dayOfMonth} de ${nombreMes(d.monthValue).lowercase()} de ${d.year}"
+    return "${nombreDia(d)} ${d.dayOfMonth} de ${nombreMes(d.monthValue).lowercase()} de ${d.year}"
 }
 
 fun hoyIso(): String = LocalDate.now().toString()
@@ -160,6 +159,14 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
     var gastosComparacionSigno by mutableIntStateOf(0); private set
     var avisoPresupuesto by mutableStateOf(""); private set
     var presupuestoPasado by mutableStateOf(false); private set
+    /** «Hoy podés gastar»; sin monto = no se muestra. */
+    var gastoHoy by mutableStateOf(TextosGastoDiario()); private set
+    /** «Tu mes en cinco tarjetas»: el que ofrece la pantalla principal; sin título = no se muestra. */
+    var resumen by mutableStateOf(TextosResumenMes()); private set
+    /** Es el aviso del mes que acaba de cerrar (se puede cerrar); si no, es del mes que se está mirando. */
+    var resumenEsAviso by mutableStateOf(false); private set
+    private var mesResumen = ""                              // el de «resumen», como «2026-11»
+    private val prefsResumen = contexto.getSharedPreferences("resumen", Context.MODE_PRIVATE)
 
     // ---- gráficos y totales
     var barras by mutableStateOf(DatosBarras()); private set
@@ -205,6 +212,8 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
     private var ultimoIntentoAuto = 0L
     private var temporizadorSinc: Job? = null
     private var primeraVez = true
+    /** Qué día era al cargar los datos. */
+    private var diaCargado: LocalDate? = null
 
     init {
         nombreDispositivo = c { nombreDispositivo }
@@ -219,6 +228,7 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
      * últimas 7) y la sincronización si hay PC. La primera vez, un rato después de abrir (como el Timer de QML).
      */
     fun alActivar() {
+        if (diaCargado != LocalDate.now()) refrescar()      // quedó abierta de un día para otro: lo de «hoy» es de hoy
         alcance.launch {
             if (primeraVez) { primeraVez = false; delay(1500) }
             cargarFijos()
@@ -329,6 +339,7 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
     // ================================================================ carga de datos
 
     fun refrescar() {
+        diaCargado = LocalDate.now()
         periodoTexto = textoPeriodo()
         cuentaVista = c { cuentaVista }
         listaCuentas = c { cuentasDinero() }.map {
@@ -340,6 +351,8 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
         cargarGraficos()
         cargarTotales()
         cargarPresupuestos()
+        cargarGastoHoy()
+        cargarResumen()
         revision++
     }
 
@@ -543,6 +556,44 @@ class Controlador(private val contexto: Context, private val cuentas: Cuentas) {
         avisoPresupuesto = partes.joinToString("\n")
         presupuestoPasado = pasados.isNotEmpty()
     }
+
+    private fun miraHoy(): Boolean {
+        val (desde, hasta) = rango()
+        val h = LocalDate.now()
+        return desde == null || hasta == null || (!h.isBefore(desde) && !h.isAfter(hasta))
+    }
+
+    // Como en la PC: solo si lo que se mira incluye hoy
+    private fun cargarGastoHoy() {
+        gastoHoy = if (miraHoy()) textosGastoDiario(c { gastoDiario() }) else TextosGastoDiario()
+    }
+
+    // Como en la PC: en un mes que ya terminó está siempre; mirando hoy, se ofrece el del mes que acaba de cerrar
+    // hasta que se lo mira o se cierra el aviso.
+    private fun cargarResumen() {
+        val h = LocalDate.now()
+        val cerrado = vista == 0 && periodo < h.withDayOfMonth(1)
+        val mes = when {
+            cerrado -> periodo
+            miraHoy() && (prefsResumen.getString("visto", "") ?: "") < ultimoCerrado() -> h.minusMonths(1)
+            else -> null
+        }
+        resumenEsAviso = !cerrado
+        mesResumen = mes?.toString()?.take(7) ?: ""
+        resumen = if (mes != null) textosResumenMes(c { resumenMes(mes, h) }) else TextosResumenMes()
+    }
+
+    /** El último mes que terminó, como «2026-11». */
+    private fun ultimoCerrado() = LocalDate.now().minusMonths(1).toString().take(7)
+
+    /** Ya se miró el que se ofrecía, o se cerró el aviso: no se vuelve a ofrecer solo (ni ese ni los anteriores). */
+    fun resumenVisto() {
+        if (mesResumen > (prefsResumen.getString("visto", "") ?: "")) prefsResumen.edit().putString("visto", mesResumen).apply()
+        cargarResumen()
+    }
+
+    /** El nombre de la cuenta que se mira; vacío = todas. */
+    val nombreCuentaVista get() = if (cuentaVista == 0L) "" else listaCuentas.firstOrNull { it.id == cuentaVista }?.nombre ?: ""
 
     /** Después de un cambio hecho a mano: se vuelve a armar todo y se sincroniza al rato. */
     private fun cambio() {

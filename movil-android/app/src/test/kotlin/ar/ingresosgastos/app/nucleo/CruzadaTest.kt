@@ -85,7 +85,7 @@ class CruzadaTest {
 
     /** Respuesta comparable: las listas JSON, una línea por elemento; los textos JSON, sin escapes. */
     private fun canon(r: String): String {
-        for (p in listOf("RESUMEN ", "INFORME ")) if (r.startsWith(p)) {
+        for (p in listOf("RESUMEN ", "INFORME ", "MES ")) if (r.startsWith(p)) {
             val a = JSONArray(r.removePrefix(p))
             return p + List(a.length()) { a.getString(it) }.joinToString("\n")
         }
@@ -196,6 +196,93 @@ class CruzadaTest {
         val categoriasPc = (0 until pc.cambios().length()).map { pc.cambios().getJSONObject(it).getString("u") }.filter { it.startsWith("cat-") }.toSet()
         assertTrue(categoriasPc.size >= 10)
         assertEquals(categoriasPc.size, kt.c.filasPorUuid(categoriasPc.toList()).length())
+    }
+
+    /** «¿Cuánto puedo gastar hoy?»: los mismos números y los mismos textos, día por día, sin presupuestos y con ellos. */
+    @Test fun gastoDiarioDaLoMismo() {
+        val pc = Pc(conServidor = false)
+        val kt = Interprete(cuentasEnMemoria())
+        val super_ = pc.ok("idcat gasto Supermercado")
+        val servicios = pc.ok("idcat gasto Servicios")
+        val sueldo = pc.ok("idcat ingreso Sueldo")
+        val textos = mutableSetOf<String>()
+        fun comparar() {
+            var d = LocalDate.of(2026, 10, 30)
+            while (d <= LocalDate.of(2026, 12, 2)) {
+                val r = canon(kt.ejecutar("gasto $d"))
+                assertEquals("gasto $d", canon(pc.pedir("gasto $d")), r)
+                textos += r
+                d = d.plusDays(1)
+            }
+        }
+        comparar()                                                 // sin nada
+        guion(pc, kt, "gasto no-es-una-fecha",
+            """mov {"f":"2026-11-02","cat":$sueldo,"mo":80000050,"d":"Sueldo"}""",
+            """mov {"f":"2026-11-03","cat":$super_,"mo":1234567,"d":"Coto"}""",
+            """mov {"f":"2026-11-15","cat":$servicios,"mo":7000000,"d":"Arreglo"}""",
+            """mov {"f":"2026-11-28","cat":$super_,"mo":2500000,"d":"Anotado para después"}""",
+            "cuenta 0 Banco", """transf {"f":"2026-11-15","de":1,"a":2,"mo":3000000,"d":"Al banco"}""",
+            """fijo {"cat":$servicios,"mo":1500000,"dia":10,"de":"2026-11-01","d":"Luz"}""",
+            """fijo {"cat":$servicios,"mo":900000,"dia":31,"de":"2026-10-15","d":"Gas"}""",
+            """fijo {"cat":$servicios,"mo":100000,"dia":20,"de":"2026-01-01","ha":"2026-11-19","d":"Terminó"}""",
+            """fijo {"cat":$servicios,"mo":100000,"dia":20,"de":"2026-01-01","ac":false,"d":"Apagado"}""")
+        comparar()                                                 // con lo que entró
+        guion(pc, kt, "presupuesto $super_ 6000000")
+        comparar()
+        guion(pc, kt, "presupuesto $servicios 9000000", "generar 2026-11-12")
+        comparar()                                                 // la luz ya se cargó; el gas, no
+        guion(pc, kt, """mov {"f":"2026-11-14","cat":$super_,"mo":30000000,"d":"De más"}""", "verCuenta 2")
+        comparar()                                                 // pasado del presupuesto, y mirando otra cuenta
+        for (esperado in listOf("Quedan $ ", "Desde mañana, $ ", "Es el último día del mes", "Te pasaste del presupuesto por $ ",
+                                "Gastos fijos que faltan: $ ", "Entró este mes: $ ", "Hoy ya gastaste: $ "))
+            assertTrue("ningún día dijo «$esperado»", textos.any { esperado in it })
+    }
+
+    /** «Tu mes en cinco tarjetas»: los mismos números y los mismos textos, mes por mes y mirando cada cuenta. */
+    @Test fun resumenDelMesDaLoMismo() {
+        val pc = Pc(conServidor = false)
+        val kt = Interprete(cuentasEnMemoria())
+        val super_ = pc.ok("idcat gasto Supermercado")
+        val transporte = pc.ok("idcat gasto Transporte")
+        val salud = pc.ok("idcat gasto Salud")
+        val sueldo = pc.ok("idcat ingreso Sueldo")
+        val textos = mutableSetOf<String>()
+        fun comparar() {
+            var d = LocalDate.of(2025, 11, 1)
+            while (d <= LocalDate.of(2026, 7, 1)) {
+                for (hoy in listOf("2026-06-15", "2026-05-31", "2026-06-01")) {
+                    val r = canon(kt.ejecutar("mes $d $hoy"))
+                    assertEquals("mes $d $hoy", canon(pc.pedir("mes $d $hoy")), r)
+                    textos += r
+                }
+                d = d.plusMonths(1)
+            }
+        }
+        comparar()                                                 // sin nada
+        guion(pc, kt, "mes no-es-una-fecha 2026-06-15", "mes 2026-05-01 tampoco", "cuenta 0 Banco",
+            """mov {"f":"2025-12-10","cat":$super_,"mo":5000000,"d":"Coto"}""",          // diciembre: sin mes anterior ni ingresos
+            """mov {"f":"2025-12-31","cat":$transporte,"mo":4000000}""",
+            """mov {"f":"2026-01-02","cat":$sueldo,"mo":60000000,"d":"Sueldo"}""",
+            """mov {"f":"2026-01-08","cat":$super_,"mo":8000050,"d":"Compra grande"}""",
+            """mov {"f":"2026-01-08","cat":$salud,"mo":9000000,"d":"Consulta | dos %1 %2"}""",                        // enero: Salud es nueva; Transporte desaparece
+            """mov {"f":"2026-01-20","cat":$super_,"mo":3000000}""",
+            """transf {"f":"2026-01-21","de":1,"a":2,"mo":90000000,"d":"Al banco"}""",    // no es un gasto
+            """mov {"f":"2026-02-02","cat":$sueldo,"mo":1000000}""",
+            """mov {"f":"2026-02-03","cat":$super_,"mo":11000050}""",                      // febrero: igual, y Salud igual
+            """mov {"f":"2026-02-28","cat":$salud,"mo":9000000,"cu":2}""",
+            """mov {"f":"2026-03-01","cat":$sueldo,"mo":300000}""",
+            """mov {"f":"2026-03-05","cat":$super_,"mo":200000}""",                        // marzo: justo lo que entró, y empate de días
+            """mov {"f":"2026-03-04","cat":$transporte,"mo":100000}""",
+            """mov {"f":"2026-04-04","cat":$sueldo,"mo":99999999}""",                      // abril: solo ingresos
+            """mov {"f":"2026-05-04","cat":$sueldo,"mo":100000000}""",
+            """mov {"f":"2026-05-31","cat":$salud,"mo":99900000}""")
+        comparar()
+        guion(pc, kt, "verCuenta 2")
+        comparar()                                                 // solo el banco
+        for (esperado in listOf("Tu enero en cinco tarjetas", "En diciembre no habías gastado en esto", "En enero no gastaste en esto",
+                                "Sin comparación", "|Nada|", "Gastaste más de lo que entró", "Gastaste justo lo que entró", "En diciembre no hay ingresos anotados",
+                                "Menos del 1 % de lo que entró", "en 2 gastos", "en 1 gasto|", "Salud: Consulta | dos %1 %2"))
+            assertTrue("ningún mes dijo «$esperado»", textos.any { esperado in it })
     }
 
     @Test fun aplicarLasMismasFilasDaLoMismo() {
@@ -538,6 +625,7 @@ class CruzadaTest {
         assertEquals(1, e.cel.presupuestos(LocalDate.now().year, LocalDate.now().monthValue).size)
         assertEquals(1, e.cel.recurrentes().size)
         e.iguales()
+        assertEquals(canon(e.pc.pedir("gasto ${LocalDate.now()}")), canon(Interprete(e.cel).ejecutar("gasto ${LocalDate.now()}")))
 
         val antes = e.cel.movimientos().size
         assertEquals(0, e.cel.generarRecurrentes())                // el celular «también» los genera: no se duplican

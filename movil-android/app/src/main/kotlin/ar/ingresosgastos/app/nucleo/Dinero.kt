@@ -154,6 +154,10 @@ val NOMBRES_MESES = listOf("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio"
 fun nombreMes(mes: Int): String = if (mes in 1..12) NOMBRES_MESES[mes - 1] else ""
 fun nombreMesCorto(mes: Int): String = nombreMes(mes).take(3)
 
+private val NOMBRES_DIAS = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+
+fun nombreDia(fecha: LocalDate): String = NOMBRES_DIAS[fecha.dayOfWeek.value - 1]
+
 private fun fechaValida(a: Int, m: Int, d: Int): LocalDate? =
     try { LocalDate.of(a, m, d) } catch (_: DateTimeException) { null }
 

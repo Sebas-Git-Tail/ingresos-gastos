@@ -65,6 +65,7 @@ public slots:
     void pedirBackup();
     void abrirSincronizacion();
     void acercaDe();
+    void abrirResumen();                 // «Tu mes en cinco tarjetas»
 
 protected:
     void closeEvent(QCloseEvent* e) override;
@@ -81,6 +82,8 @@ private:
     void cargarTotales();
     void cargarCuentas();                // el selector de cuenta de arriba
     void cargarAvisos();                 // presupuestos pasados o por pasarse en el mes que se mira
+    void cargarResumen();                // el renglón de «Tu mes en cinco tarjetas»
+    bool miraHoy() const;                // si el período elegido incluye el día de hoy
     void actualizarBotones();
     void menuContextual(const QPoint& pos);
     void clicEnBarras(int indice);
@@ -99,7 +102,9 @@ private:
     QList<int> aniosBarras_;
     QList<QDate> mesesBarras_;          // en «Entre fechas»: qué mes (o año, día 1/1) es cada barra
     bool barrasPorAnio_ = false;
+    QDate diaCargado_;                  // qué día era al cargar los datos: si cambió, «hoy» ya es otro
     QDate desdeRango_, hastaRango_;     // vista «Entre fechas»
+    ResumenMes resumen_;                // el que ofrece el renglón (sin «hay», no se muestra)
     ServidorSinc* servidor_ = nullptr;                  // para que el celular sincronice                            // en la vista «Todo»: qué año es cada barra
     QStackedWidget* pilaTabla_ = nullptr;   // la tabla de movimientos o, si no hay ninguno, el estado vacío
     tema::EstadoVacio* vacio_ = nullptr;

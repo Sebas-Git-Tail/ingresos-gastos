@@ -778,6 +778,12 @@ QDate fechaEnMes(int anio, int mes, int dia)
     const QDate primero(anio, mes, 1);
     return QDate(anio, mes, std::min(dia, primero.daysInMonth()));
 }
+
+// El uuid del movimiento que carga un fijo en un mes
+QString uuidFijo(const QString& uuidRecurrente, const QDate& mes)
+{
+    return QStringLiteral("fijo-") + hash32(uuidRecurrente + QLatin1Char('|') + mes.toString(QStringLiteral("yyyy-MM")));
+}
 }
 
 QList<Recurrente> Cuentas::recurrentes() const
@@ -857,7 +863,7 @@ int Cuentas::generarRecurrentes(const QDate& hoy)
                 if (fecha > hoy || (r.hasta.isValid() && fecha > r.hasta)) break;
                 // Mismo uuid en todos los dispositivos para el mismo fijo y el mismo mes (si ya está,
                 // aunque se haya borrado, no se vuelve a cargar)
-                const QString uuid = QStringLiteral("fijo-") + hash32(p.uuid + QLatin1Char('|') + mes.toString(QStringLiteral("yyyy-MM")));
+                const QString uuid = uuidFijo(p.uuid, mes);
                 if (valor(db_, "SELECT id FROM movimientos WHERE uuid = ?", {uuid}).isValid()) continue;
                 // Fecha de cambio fija (la del día que corresponde) y sin autor: si la PC y el celular lo cargan
                 // los dos, son idénticos; y cualquier cambio o borrado que haga la persona es más nuevo y gana
@@ -873,4 +879,117 @@ int Cuentas::generarRecurrentes(const QDate& hoy)
         return 0;
     }
     return cargados;
+}
+
+// ====================================================================== cuánto se puede gastar hoy
+
+GastoDiario Cuentas::gastoDiario(const QDate& hoy) const
+{
+    GastoDiario g;
+    if (!hoy.isValid()) return g;
+    const QDate primero(hoy.year(), hoy.month(), 1);
+    const QDate ultimo = primero.addMonths(1).addDays(-1);
+    g.dias = int(hoy.daysTo(ultimo)) + 1;
+    try {
+        g.total = valor(db_, "SELECT COALESCE(SUM(presupuesto), 0) FROM categorias WHERE borrado = 0 AND tipo = 'gasto' AND presupuesto > 0").toLongLong();
+        g.porPresupuesto = g.total > 0;
+        if (!g.porPresupuesto)
+            g.total = valor(db_, "SELECT COALESCE(SUM(m.monto), 0) FROM movimientos m JOIN categorias c ON c.id = m.categoria_id "
+                                 "WHERE m.borrado = 0 AND c.tipo = 'ingreso' AND m.fecha >= ? AND m.fecha <= ?" SIN_TRANSFERENCIAS,
+                            {fechaBD(primero), fechaBD(hoy)}).toLongLong();
+        if (g.total <= 0) return g;
+
+        // Con presupuestos, solo lo que se gasta en esas categorías: lo demás no estaba en la cuenta
+        const QString filtro = g.porPresupuesto ? QStringLiteral(" AND c.borrado = 0 AND c.presupuesto > 0") : QString();
+        QSqlQuery q = consulta(db_, QStringLiteral(
+            "SELECT COALESCE(SUM(m.monto), 0), COALESCE(SUM(CASE WHEN m.fecha = ? AND m.uuid NOT LIKE 'fijo-%' THEN m.monto ELSE 0 END), 0) "
+            "FROM movimientos m JOIN categorias c ON c.id = m.categoria_id "
+            "WHERE m.borrado = 0 AND c.tipo = 'gasto' AND m.fecha >= ? AND m.fecha <= ?" SIN_TRANSFERENCIAS) + filtro,
+            {fechaBD(hoy), fechaBD(primero), fechaBD(ultimo)});
+        if (q.next()) {
+            g.gastado = q.value(0).toLongLong();
+            g.gastadoHoy = q.value(1).toLongLong();
+        }
+
+        // Los fijos de este mes que faltan (si ya se cargó, aunque después se haya borrado, no se cuenta otra vez)
+        q = consulta(db_, QString::fromLatin1(SELECT_RECURRENTE) + QStringLiteral("AND r.activo = 1 AND c.tipo = 'gasto'") + filtro);
+        while (q.next()) {
+            const Recurrente r = leerRecurrente(q);
+            const QDate fecha = fechaEnMes(hoy.year(), hoy.month(), r.dia);
+            if (!r.desde.isValid() || fecha < r.desde || (r.hasta.isValid() && fecha > r.hasta)) continue;
+            if (valor(db_, "SELECT id FROM movimientos WHERE uuid = ?", {uuidFijo(q.value(12).toString(), primero)}).isValid()) continue;
+            g.fijosPendientes += r.monto;
+        }
+        g.hay = true;
+    } catch (const std::exception&) {
+        return {};
+    }
+    return g;
+}
+
+// ====================================================================== tu mes en cinco tarjetas
+
+ResumenMes Cuentas::resumenMes(const QDate& mes, const QDate& hoy) const
+{
+    ResumenMes r;
+    if (!mes.isValid() || !hoy.isValid()) return r;
+    r.mes = QDate(mes.year(), mes.month(), 1);
+    const QDate ultimo = r.mes.addMonths(1).addDays(-1);
+    if (ultimo >= hoy) return r;                                // todavía no terminó
+    r.total = totales(r.mes, ultimo);
+    if (r.total.gastos <= 0) return r;
+
+    // Qué subió y qué bajó, en plata. Con empate, la primera (las listas vienen de mayor a menor y por nombre)
+    const QList<TotalCategoria> ahora = totalesPorCategoria(r.mes, ultimo, Tipo::Gasto);
+    const QList<TotalCategoria> antes = totalesPorCategoria(r.mes.addMonths(-1), r.mes.addDays(-1), Tipo::Gasto);
+    r.hayAntes = !antes.isEmpty();
+    if (r.hayAntes) {
+        QList<CambioCategoria> cambios;
+        QHash<qint64, int> posicion;
+        for (const TotalCategoria& t : ahora) {
+            posicion.insert(t.categoriaId, int(cambios.size()));
+            cambios << CambioCategoria{t.nombre, t.color, 0, t.total};
+        }
+        for (const TotalCategoria& t : antes) {
+            const int i = posicion.value(t.categoriaId, -1);
+            if (i >= 0) cambios[i].antes = t.total;
+            else cambios << CambioCategoria{t.nombre, t.color, t.total, 0};
+        }
+        for (const CambioCategoria& c : cambios) {
+            if (c.diferencia() > r.subio.diferencia()) r.subio = c;
+            if (c.diferencia() < r.bajo.diferencia()) r.bajo = c;
+        }
+    }
+
+    try {
+        // Con empate, el primero del mes; y dentro del día por uuid, que es el mismo en la PC y en el celular
+        const QString desde = fechaBD(r.mes), hasta = fechaBD(ultimo);
+        QString sql = QStringLiteral(
+            "SELECT m.fecha, c.nombre, m.descripcion, c.color, m.monto FROM movimientos m JOIN categorias c ON c.id = m.categoria_id "
+            "WHERE m.borrado = 0 AND c.tipo = 'gasto' AND m.fecha >= ? AND m.fecha <= ?" SIN_TRANSFERENCIAS);
+        QVariantList params{desde, hasta};
+        filtrarCuenta(sql, params);
+        QSqlQuery q = consulta(db_, sql + QStringLiteral("ORDER BY m.monto DESC, m.fecha, m.uuid LIMIT 1"), params);
+        if (!q.next()) return r;
+        r.mayorFecha = QDate::fromString(q.value(0).toString(), Qt::ISODate);
+        r.mayorCategoria = q.value(1).toString();
+        r.mayorDescripcion = q.value(2).toString();
+        r.mayorColor = q.value(3).toInt();
+        r.mayorMonto = q.value(4).toLongLong();
+
+        sql = QStringLiteral(
+            "SELECT m.fecha, SUM(m.monto) AS total, COUNT(*) FROM movimientos m JOIN categorias c ON c.id = m.categoria_id "
+            "WHERE m.borrado = 0 AND c.tipo = 'gasto' AND m.fecha >= ? AND m.fecha <= ?" SIN_TRANSFERENCIAS);
+        params = {desde, hasta};
+        filtrarCuenta(sql, params);
+        q = consulta(db_, sql + QStringLiteral("GROUP BY m.fecha ORDER BY total DESC, m.fecha LIMIT 1"), params);
+        if (!q.next()) return r;
+        r.diaCaro = QDate::fromString(q.value(0).toString(), Qt::ISODate);
+        r.diaTotal = q.value(1).toLongLong();
+        r.diaGastos = q.value(2).toInt();
+        r.hay = true;
+    } catch (const std::exception&) {
+        return {};
+    }
+    return r;
 }

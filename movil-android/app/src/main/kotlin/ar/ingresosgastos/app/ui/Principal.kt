@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +50,7 @@ import ar.ingresosgastos.app.Controlador
 import ar.ingresosgastos.app.FilaMov
 import ar.ingresosgastos.app.FilaTotal
 import ar.ingresosgastos.app.fechaTexto
+import ar.ingresosgastos.app.nucleo.TextosGastoDiario
 import com.sebastian.comun.ui.Linea
 import com.sebastian.comun.ui.colores
 import kotlinx.coroutines.launch
@@ -89,6 +91,9 @@ fun PantallaPrincipal(c: Controlador, puntoMenu: Boolean, a: AccionesPrincipal, 
                 Tarjeta("Gastos", c.gastosTexto, c.gastosSigno, colorSerie(1), c.gastosComparacion, c.gastosComparacionSigno, Modifier.weight(1f))
                 Tarjeta("Resultado", c.resultadoTexto, c.resultadoSigno, Color.Transparent, c.resultadoComparacion, 0, Modifier.weight(1f))
             }
+            if (c.gastoHoy.monto.isNotEmpty()) TarjetaHoy(c.gastoHoy)
+            if (c.resumen.titulo.isNotEmpty())
+                FilaResumen(c.resumen.titulo, { a.abrir("resumen") }, if (c.resumenEsAviso) c::resumenVisto else null)
         }
 
         // Aviso de presupuesto (tocar abre las categorías, donde se cambia). Pasado: naranja fuerte; solo cerca (80 %): amarillo
@@ -157,6 +162,40 @@ private fun BarraPeriodo(c: Controlador, puntoMenu: Boolean, a: AccionesPrincipa
                 }
             else IconoBarra(Icons.Filled.Sync, "Sincronizar con la PC") { c.sincronizar() }
         }
+    }
+}
+
+/** «Hoy podés gastar»: el monto y cuánto queda; al tocarla muestra de dónde sale la cuenta. */
+@Composable
+private fun TarjetaHoy(t: TextosGastoDiario) {
+    var abierta by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(colores.superficie)
+        .border(1.dp, colores.borde, RoundedCornerShape(6.dp)).clickable { abierta = !abierta }
+        .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Hoy podés gastar", fontSize = 12.sp, color = colores.tintaSecundaria)
+                Text(t.detalle, fontSize = 12.sp, color = colores.tintaSecundaria)
+            }
+            Text(t.monto, color = colorMonto(t.signo), fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        if (abierta) Text(t.ayuda, fontSize = 12.sp, color = colores.tinta)
+    }
+}
+
+/** «Tu noviembre en cinco tarjetas»: al tocarlo se abre; alCerrar (la ×) solo en el aviso del mes que acaba de cerrar. */
+@Composable
+private fun FilaResumen(titulo: String, alVer: () -> Unit, alCerrar: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(colores.superficie)
+        .border(1.dp, colores.borde, RoundedCornerShape(6.dp)).clickable(onClick = alVer).heightIn(min = 44.dp)
+        .padding(start = 10.dp, end = if (alCerrar == null) 10.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(titulo, Modifier.weight(1f), fontSize = 14.sp, color = colores.tinta)
+        Text("Ver", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colores.azul)
+        if (alCerrar != null)
+            IconButton(alCerrar, Modifier.size(44.dp)) {
+                Icon(Icons.Filled.Close, "No mostrar más este aviso", Modifier.size(18.dp), tint = colores.tintaApagada)
+            }
     }
 }
 

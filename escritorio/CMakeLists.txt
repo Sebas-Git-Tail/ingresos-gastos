@@ -10,6 +10,7 @@ add_library(igescritorio STATIC
     dialogofijos.h dialogofijos.cpp dialogo_fijos.ui dialogo_fijo.ui
     dialogotransferencia.h dialogotransferencia.cpp dialogo_transferencia.ui
     dialogofechas.h dialogofechas.cpp dialogo_fechas.ui
+    dialogomes.h dialogomes.cpp dialogo_mes.ui
     ventanaprincipal.h ventanaprincipal.cpp main.ui
 )
 target_include_directories(igescritorio PUBLIC .)
